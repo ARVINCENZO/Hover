@@ -212,7 +212,7 @@ fn native_declarations() -> Vec<Value> {
     let mut declarations: Vec<_> = (0..TOOLS.len())
         .map(crate::tools::gemini_function)
         .collect();
-    declarations.push(json!({"name":"generate_image","description":"Generate a new image with Nano Banana 3 and load it directly into Studio Canvas.","parameters":{"type":"OBJECT","properties":{
+    declarations.push(json!({"name":"generate_image","description":"Generate a new image with Nano Banana 3 and load it directly into Studio Canvas. Use 16:9 landscape unless the caller requests another format.","parameters":{"type":"OBJECT","properties":{
         "prompt":{"type":"STRING"},
         "ratio":{"type":"STRING","enum":["16:9","1:1","9:16","4:5"]},
         "size":{"type":"STRING","enum":["1K","4K"]}
@@ -605,7 +605,9 @@ impl Voice {
         let task = async {
             if native_tools && name == "generate_image" {
                 let prompt = args["prompt"].as_str().context("Missing image prompt")?;
-                let ratio = args["ratio"].as_str().unwrap_or("16:9");
+                let ratio = args["ratio"]
+                    .as_str()
+                    .unwrap_or_else(|| crate::controls::image_ratio(prompt));
                 let size = args["size"].as_str().unwrap_or("1K");
                 rt.voice_image(prompt, ratio, size, &permit.chat).await
             } else if native_tools && matches!(name, "control_app_ui" | "control_studio") {

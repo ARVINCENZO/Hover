@@ -1601,7 +1601,7 @@ tr:hover td {
   grid-template-columns: minmax(0, 1fr) 242px;
 }
 .stage {
-  height: clamp(224px, 35vh, 445px);
+  height: clamp(240px, 42vh, 510px);
   position: relative;
   display: flex;
   align-items: center;

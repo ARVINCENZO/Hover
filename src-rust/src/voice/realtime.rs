@@ -392,6 +392,7 @@ struct Captions {
     held_desktop_calls: Vec<Value>,
     voice_change: Option<String>,
     local_task: Option<String>,
+    spoken_image_ratio: Option<&'static str>,
     workflow_input: Option<(String, String)>,
     workflow_saved: bool,
     receipt_sent: bool,
@@ -412,7 +413,7 @@ impl Captions {
         owner: &Voice,
         rt: &Arc<Runtime>,
         id: &str,
-        calls: Vec<Value>,
+        mut calls: Vec<Value>,
     ) -> Result<()> {
         if calls.is_empty() {
             return Ok(());
@@ -450,7 +451,11 @@ impl Captions {
                 || calls.iter().any(|call| {
                     matches!(
                         call["name"].as_str(),
-                        Some(STOP | "run_desktop_task" | "research_with_firecrawl")
+                        Some(
+                            STOP | "run_desktop_task"
+                                | "research_with_firecrawl"
+                                | "generate_image"
+                        )
                     )
                 }))
         {
@@ -461,10 +466,24 @@ impl Captions {
             self.held_desktop_calls.extend(calls);
             return Ok(());
         }
+        self.apply_spoken_image_ratio(&mut calls);
         owner.schedule_batch(rt.clone(), id, &calls, self.stopped_response)?;
         self.stopped_response |= calls.iter().any(|call| call["name"] == STOP);
         self.delivery.started(&calls);
         Ok(())
+    }
+
+    fn apply_spoken_image_ratio(&self, calls: &mut [Value]) {
+        let Some(ratio) = self.spoken_image_ratio else {
+            return;
+        };
+        for call in calls {
+            if call["name"] == "generate_image" {
+                if let Some(args) = call["args"].as_object_mut() {
+                    args.insert("ratio".into(), json!(ratio));
+                }
+            }
+        }
     }
 
     fn take_workflow_confirmation(&mut self) -> Option<CancellationToken> {
@@ -483,7 +502,7 @@ impl Captions {
         Some(self.workflow_turn.clone())
     }
 
-    fn take_research_summary(&mut self, replies: &[Value]) -> Option<String> {
+    fn take_task_summary(&mut self, replies: &[Value]) -> Option<String> {
         if self.receipt_sent || self.voice_change.is_some() {
             return None;
         }
@@ -495,7 +514,19 @@ impl Captions {
                     .is_some_and(|id| self.delivery.waiting.contains(id))
             })
             .find_map(|r| {
-                r["response"]["speech_summary"]
+                let response = &r["response"];
+                if matches!(
+                    r["name"].as_str(),
+                    Some("generate_image" | "run_desktop_task")
+                ) && response["image"] == true
+                {
+                    return Some(if response["loaded"] == true {
+                        "Your image is ready in Studio."
+                    } else {
+                        "Your image is ready. Studio couldn't load it."
+                    });
+                }
+                response["speech_summary"]
                     .as_str()
                     .filter(|text| !text.trim().is_empty())
             })?;
@@ -535,6 +566,7 @@ impl Captions {
                 self.held_desktop_calls.clear();
                 self.voice_change = None;
                 self.local_task = None;
+                self.spoken_image_ratio = None;
                 self.dispatched.clear();
                 self.stopped_response = false;
                 self.workflow_input = None;
@@ -563,6 +595,8 @@ impl Captions {
                 let failed = kind.ends_with(".failed");
                 if self.transcribing.as_deref() == Some(item) {
                     self.transcribing = None;
+                    self.spoken_image_ratio = (!failed && !text.trim().is_empty())
+                        .then(|| crate::controls::image_ratio(text));
                     self.voice_change = (!failed
                         && text.len() <= 4096
                         && crate::fish::voice_request(text).is_some())
@@ -928,7 +962,7 @@ impl Voice {
                             } else {
                                 if let Some(replies) = value["toolResponse"]["functionResponses"].as_array() {
                                     state.workflow_saved |= replies.iter().any(|reply| reply["name"] == "run_desktop_task" && reply["response"]["workflow_saved"].is_string());
-                                    if let Some(text) = state.take_research_summary(replies) {
+                                    if let Some(text) = state.take_task_summary(replies) {
                                         rt.event("voice", json!({"id":session,"type":"interrupt"}));
                                         rt.event("voice", json!({"id":session,"type":"mode","mode":"thinking"}));
                                         task_reply = Some((text, state.workflow_turn.clone()));
@@ -1174,18 +1208,62 @@ mod tests {
     }
 
     #[test]
+    fn a_spoken_image_uses_the_callers_format() {
+        for (transcript, expected) in [
+            ("Generate an infographic on how Skydive works.", "16:9"),
+            ("Create a landscape image.", "16:9"),
+            ("Make a square image.", "1:1"),
+            ("Create an infographic in portrait format.", "9:16"),
+            ("Create an infographic in 4:5.", "4:5"),
+        ] {
+            let captions = Captions {
+                spoken_image_ratio: Some(crate::controls::image_ratio(transcript)),
+                ..Captions::default()
+            };
+            let mut calls = committed(&sample(
+                "generate_image",
+                r#"{"prompt":"An infographic in Studio","ratio":"4:5","size":"4K"}"#,
+            ));
+            captions.apply_spoken_image_ratio(&mut calls);
+            assert_eq!(calls[0]["args"]["ratio"], expected);
+            assert_eq!(calls[0]["args"]["size"], "4K");
+        }
+    }
+
+    #[test]
+    fn a_generated_image_speaks_once_after_the_current_tool_returns() {
+        for name in ["generate_image", "run_desktop_task"] {
+            for (loaded, expected) in [
+                (true, "Your image is ready in Studio."),
+                (false, "Your image is ready. Studio couldn't load it."),
+            ] {
+                let mut captions = Captions::default();
+                let replies = [json!({"id":"image-job","name":name,
+                    "response":{"image":true,"loaded":loaded}})];
+                assert!(captions.take_task_summary(&replies).is_none());
+                captions.delivery.waiting.insert("image-job".to_owned());
+                assert_eq!(
+                    captions.take_task_summary(&replies).as_deref(),
+                    Some(expected)
+                );
+                assert!(captions.take_task_summary(&replies).is_none());
+            }
+        }
+    }
+
+    #[test]
     fn a_research_brief_speaks_once_only_for_its_own_turn() {
         let mut captions = Captions::default();
         let replies = [
             json!({"id":"search", "response":{"speech_summary":"Firecrawl found OpenSky and Freefall."}}),
         ];
-        assert!(captions.take_research_summary(&replies).is_none());
+        assert!(captions.take_task_summary(&replies).is_none());
         captions.delivery.waiting.insert("search".to_owned());
         assert_eq!(
-            captions.take_research_summary(&replies).as_deref(),
+            captions.take_task_summary(&replies).as_deref(),
             Some("Firecrawl found OpenSky and Freefall.")
         );
-        assert!(captions.take_research_summary(&replies).is_none());
+        assert!(captions.take_task_summary(&replies).is_none());
         assert!(captions.receipt_sent);
     }
 
