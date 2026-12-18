@@ -16,7 +16,7 @@ All notable changes to Hover are documented here.
 - Fixed all 7 `cargo clippy --all-targets -- -D warnings` errors and `--no-default-features` warnings.
 - Added strict RFC 5322 `Message-ID` / thread validation for Workspace reply drafts, SSRF host blocking for remote compatible endpoints, defense-in-depth URL validation in platform drivers, and agent-loop guard scoring when Decision 2 is disabled.
 - Enabled OS capture protection on Hover windows by default (opt-out via `HOVER_ALLOW_CAPTURE=1`).
-- Added voice session write timeouts, WebSocket ping keepalives, 5-minute idle and 30-minute hard duration billing safeguards, dedicated audio vs control channels, and barge-in tool cancellation.
+- Added voice session write timeouts, WebSocket ping keepalives, 5-minute idle and 30-minute hard duration safeguards on native WebSocket voice calls, and separated audio/control channels.
 - Fixed Windows drag-and-drop release coordinates, COM STA handling, hook cleanup, and `launch_info_auto`.
 - Fixed frontend muted Duplex startup, startup IPC race, `protect()` button state handling, TTS receipt timeout fallback, and `#code-job` keyboard focus ring.
 - Optimized Browser Guard (`requestIdleCallback`, 400 ms debounce, open Shadow DOM traversal, removed 2 MB false-positive DoS), pruned 32 unused Phosphor icons, trimmed unused Cargo features, and set `autobins = false`.

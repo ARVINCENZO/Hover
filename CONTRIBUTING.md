@@ -16,7 +16,7 @@ Thanks for your interest in improving Hover. Every pull request should preserve 
 git clone https://github.com/promptadvisers/hover.git
 cd hover
 npm ci --ignore-scripts --no-audit --no-fund
-cp .env.example ~/.env   # fill in only the providers you plan to use
+cp -n .env.example ~/.env   # Or append keys to an existing ~/.env
 npm run dev
 ```
 

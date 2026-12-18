@@ -1537,7 +1537,7 @@ fn internal(u: &tauri::Url) -> bool {
     ) && u.port().is_none()
 }
 fn windows(app: &AppHandle) -> Result<()> {
-    let protect_capture = std::env::var_os("HOVER_ALLOW_CAPTURE").is_none();
+    let protect_capture = !settings::env_flag("HOVER_ALLOW_CAPTURE");
     let main = WebviewWindowBuilder::new(app, "console", WebviewUrl::App("index.html".into()))
         .title("Hover")
         .inner_size(1220., 806.)

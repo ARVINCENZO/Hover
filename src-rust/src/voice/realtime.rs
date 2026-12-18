@@ -510,11 +510,6 @@ impl Captions {
         id: &str,
         frame: &Value,
     ) -> Result<bool> {
-        if frame["type"] == "input_audio_buffer.speech_started" && !self.delivery.waiting.is_empty()
-        {
-            let stale: Vec<Value> = self.delivery.waiting.iter().map(|s| json!(s)).collect();
-            owner.cancel_tools(id, &stale);
-        }
         let was_quiet = self.delivery.quiet.is_some();
         if !self.delivery.accepts(frame) {
             return Ok(false);
@@ -830,7 +825,7 @@ impl Voice {
             .context("Fish Realtime setup timed out")??;
         let (mut writer, mut reader) = ws.split();
         let (tx, mut rx) = mpsc::channel::<Value>(64);
-        let (audio_tx, mut audio_rx) = mpsc::channel::<Value>(32);
+        let (audio_tx, mut audio_rx) = mpsc::channel::<Value>(128);
         let (voice_tx, mut voice_rx) = mpsc::channel::<VoiceUpdate>(1);
         {
             let mut active = self.call.lock().unwrap();

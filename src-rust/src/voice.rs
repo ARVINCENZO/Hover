@@ -864,7 +864,7 @@ impl Voice {
                 .context("Voice handshake timed out")??;
                 let (mut writer, mut reader) = ws.split();
                 let (tx, mut rx) = mpsc::channel::<Value>(64);
-                let (audio_tx, mut audio_rx) = mpsc::channel::<Value>(32);
+                let (audio_tx, mut audio_rx) = mpsc::channel::<Value>(128);
                 {
                     let mut state = self.call.lock().unwrap();
                     let call = state
@@ -942,7 +942,7 @@ impl Voice {
                                     if !msg.is_binary() && !msg.is_text() { continue; }
                                     last_activity = tokio::time::Instant::now();
                                     let frame: Value = serde_json::from_slice(&msg.into_data())?;
-                                    if matches!(which, Speech::Gemini | Speech::Gemini4) { checkpoint.observe(&frame); }
+                                    if which == Speech::Gemini { checkpoint.observe(&frame); }
                                     if frame.get("error").is_some() { bail!("Voice stream failed") }
                                     if let Some(sc) = frame.get("serverContent") {
                                         if sc["interrupted"] == true { rt.event("voice", json!({"type":"interrupt","id":session})); }

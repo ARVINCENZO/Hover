@@ -591,6 +591,13 @@ impl DesktopDriver for Native {
         Ok(decode(unsafe { rd_post_info(pid as i32) }).unwrap_or_default())
     }
     fn open_post(&self, url: &str, browser: Option<&str>) -> Result<()> {
+        let parsed = reqwest::Url::parse(url).context("Invalid URL")?;
+        ensure!(
+            matches!(parsed.scheme(), "http" | "https")
+                && !url.starts_with('-')
+                && !url.chars().any(|c| c.is_control() || c.is_whitespace()),
+            "Use an http or https URL"
+        );
         if let Ok(c_url) = CString::new(url) {
             let c_app = browser.and_then(|b| CString::new(b).ok());
             let app_ptr = c_app.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
@@ -604,7 +611,7 @@ impl DesktopDriver for Native {
             open.args(["-a", name]);
         }
         ensure!(
-            open.arg(url).status()?.success(),
+            open.args(["--", url]).status()?.success(),
             "Could not open the X post"
         );
         Ok(())

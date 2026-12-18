@@ -87,6 +87,9 @@ impl Voice {
                 {
                     c.direct.take();
                     c.life.cancel();
+                    if c.send.is_none() {
+                        active.take();
+                    }
                     break;
                 }
             }

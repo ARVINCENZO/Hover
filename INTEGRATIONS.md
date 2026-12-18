@@ -69,7 +69,7 @@ A successful connection check proves a short text exchange. To check tool compat
 
 ## Connect an MCP client
 
-1. Put the app in its final location. Open **Connections > Integrations**. Leave both optional permissions off for the first check and choose **Start bridge**.
+1. Put the app in its final location. Open **Connections > Integrations**. For a read-only first check, uncheck **Desktop requests** (checked by default) and leave **Public web research** off, then choose **Start bridge**.
 2. Choose **Connect an MCP client**. Copy only the entry needed for your client. Preserve existing configuration and keep all session tokens out of it.
 3. Reload the client, review its request to connect, then call `status`. The tool list reflects the scopes the bridge offers. Status also accounts for missing service credentials, disabled screen context and Device only.
 4. To change permissions, stop the bridge, change the switches and start it again. Reconnect clients to pick up the new permissions and session. An old session cannot approve a pending action.

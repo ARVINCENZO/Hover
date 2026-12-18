@@ -152,7 +152,21 @@ pub fn api_base(raw: &str, local: bool, protocol: Protocol) -> Result<String> {
         );
     } else {
         ensure!(u.scheme() == "https", "Remote models require HTTPS");
-        let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+        let host = u
+            .host_str()
+            .unwrap_or("")
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let is_private_v4 = |v4: std::net::Ipv4Addr| {
+            let oct = v4.octets();
+            let cgnat = oct[0] == 100 && (oct[1] & 0xc0) == 64;
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || cgnat
+        };
         let blocked_host = matches!(
             host.as_str(),
             "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0"
@@ -163,18 +177,13 @@ pub fn api_base(raw: &str, local: bool, protocol: Protocol) -> Result<String> {
                 .trim_matches(|c| c == '[' || c == ']')
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|ip| match ip {
-                    std::net::IpAddr::V4(v4) => {
-                        v4.is_loopback()
-                            || v4.is_private()
-                            || v4.is_link_local()
-                            || v4.is_unspecified()
-                            || v4.is_broadcast()
-                    }
+                    std::net::IpAddr::V4(v4) => is_private_v4(v4),
                     std::net::IpAddr::V6(v6) => {
                         v6.is_loopback()
                             || v6.is_unspecified()
                             || v6.is_unique_local()
                             || v6.is_unicast_link_local()
+                            || v6.to_ipv4_mapped().is_some_and(is_private_v4)
                     }
                 });
         ensure!(
@@ -586,6 +595,20 @@ impl Default for Keys {
         }
     }
 }
+pub fn env_flag(name: &str) -> bool {
+    let truthy = |v: &str| {
+        let s = v.trim();
+        !s.is_empty()
+            && !matches!(
+                s.to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+    };
+    if let Some(v) = std::env::var_os(name) {
+        return v.to_str().is_some_and(truthy);
+    }
+    load_home_env().get(name).is_some_and(|v| truthy(v))
+}
 impl Keys {
     pub fn load(use_vault: bool) -> Self {
         Self::load_for(use_vault, ROUTER_BASE)
@@ -601,8 +624,10 @@ impl Keys {
     fn load_for(use_vault: bool, base: &str) -> Self {
         let mut env = load_home_env();
         let file_keys: std::collections::HashSet<_> = env.keys().cloned().collect();
-        for (k, v) in std::env::vars() {
-            env.entry(k).or_insert(v);
+        for (k, v) in std::env::vars_os() {
+            if let (Ok(k), Ok(v)) = (k.into_string(), v.into_string()) {
+                env.entry(k).or_insert(v);
+            }
         }
         let mut values = HashMap::new();
         let mut sources = BTreeMap::new();

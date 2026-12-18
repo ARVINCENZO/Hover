@@ -77,15 +77,17 @@ flowchart TB
 - **macOS 14+:** Xcode Command Line Tools (`xcode-select --install`) and Python 3.12+
 - **Windows:** MSVC C++ Build Tools, Windows SDK, and WebView2 Runtime
 
-### Run From Source (60 Seconds)
+### Run From Source
 
 ```sh
 git clone https://github.com/promptadvisers/hover.git
 cd hover
 npm ci --ignore-scripts --no-audit --no-fund
-cp .env.example ~/.env   # Add keys for the providers you want, or enter them in-app
+cp -n .env.example ~/.env   # Or append keys to an existing ~/.env, or enter them in-app
 npm run dev
 ```
+
+*Note: the first `npm run dev` compiles the Rust backend and Tauri v2 dependencies from scratch; incremental rebuilds are fast.*
 
 ### First Launch
 
@@ -104,12 +106,12 @@ npm run dev
 | --- | --- |
 | **Floating Bar & Chat** | Lightweight translucent top bar with multi-turn follow-ups (stores last 30 exchanges per thread locally), route badges, and step timing breakdown. |
 | **Desktop Control** | Accessibility-first targeting with optional visual verification, multi-display targeting, browser tab workflows, and OS-level takeover pause. |
-| **Live Voice** | Native Fish Audio Realtime (including in-place voice switching and single spoken receipts), Fish Live 3, Gemini Live 1, Gemini Live Duplex 1, and Gemini 4 Live, with 5-minute idle and 30-minute hard duration billing safeguards. |
+| **Live Voice** | Native Fish Audio Realtime (including in-place voice switching and single spoken receipts), Fish Live 3, Gemini Live 1, Gemini Live Duplex 1, and Gemini 4 Live. Native WebSocket calls (Fish Realtime, Gemini Live / Gemini 4) enforce 5-minute idle and 30-minute duration caps; Duplex socket enforces a 4-second webview heartbeat; WebRTC and Live 3 sessions bill until hung up. |
 | **Research (Firecrawl)** | Scrape single pages, extract structured schemas, search public sources with spoken/written summaries, or build multi-page datasets and export safe CSV, TSV, JSON, or NDJSON to `~/Downloads/Hover`. |
 | **Studio** | Generate images (Google), import local images, adjust color/warmth and text annotations, compare versions, undo changes, and export PNGs. |
 | **Memory & Workflows** | Local SQLite + FTS5 memory (`remember ...`), optional semantic embeddings, and saved reusable desktop workflows visible under **Console > Memory**. |
 | **Code Diffs** | Review and export unified diffs for selected source snippets up to 24 KB without giving models unrestricted filesystem write access. |
-| **Workspace (Opt-in)** | Local `gws` CLI integration for mail search, upcoming calendar entries, and reviewed unsent reply drafts (no send action). |
+| **Workspace (Opt-in)** | Local `gws` CLI integration for read-only mail search and upcoming calendar entries. Saving unsent reply drafts requires an optional local `gws-mail` helper (not bundled in this repository); there is no send action. |
 
 ---
 
@@ -132,8 +134,8 @@ Enter keys in **Console > Connections** (stored in OS Keychain / Credential Mana
 
 ## Safety Model
 
-- **Local Policy Gate:** [src-rust/src/guard.rs](src-rust/src/guard.rs) evaluates target safety, external effects, prompt-injection signals, sensitive apps, private browser windows, and approval expiry locally in Rust.
-- **Capture Protection by Default:** Hover enables OS content protection on its own windows so approval cards and transcripts stay excluded from screenshots. Set `HOVER_ALLOW_CAPTURE=1` only if you intentionally want a screen recorder to capture Hover's UI.
+- **Local Policy Gate:** [src-rust/src/guard.rs](src-rust/src/guard.rs) evaluates target safety, external effects, prompt-injection signals, sensitive apps, private browser windows, and approval expiry locally in Rust. In Safety mode without a Google Decision 2 key, link clicks and text entry default to requiring local approval.
+- **Capture Protection by Default:** Hover enables OS content protection on its own windows so approval cards and transcripts stay excluded from screenshots. Set `HOVER_ALLOW_CAPTURE=1` in your shell or `~/.env` only if you intentionally want a screen recorder to capture Hover's UI.
 - **Secret Redaction:** Vault keys and sensitive env vars are automatically registered in `Redactor` ([settings.rs](src-rust/src/settings.rs)) to keep credentials out of logs, exports, and prompts.
 - **Read full threat model and disclosure policy:** [SECURITY.md](SECURITY.md).
 
@@ -143,7 +145,7 @@ Enter keys in **Console > Connections** (stored in OS Keychain / Credential Mana
 
 ### Loopback MCP Bridge
 
-Start the bridge per session under **Console > Connections > Integrations**. Clients always get `status` and `stop`; `run_desktop_task` and `research_with_firecrawl` are opt-in switches. Every desktop task initiated by an external MCP client requires local approval even in YOLO mode.
+Start the bridge per session under **Console > Connections > Integrations**. Clients always get `status` and `stop`. **Desktop requests** (`run_desktop_task`) is enabled by default in the UI and can be toggled off before starting the bridge for read-only monitoring; **Public web research** (`research_with_firecrawl`) is off by default. Every desktop task initiated by an external MCP client requires local approval even in YOLO mode.
 
 Use **Connect an MCP client** in the UI to copy ready-to-paste configs for Claude Code, Codex, or VS Code, or register via CLI:
 
@@ -155,7 +157,7 @@ See [examples/read_status.py](examples/read_status.py) for a minimal read-only P
 
 ### Browser Guard (Chromium Extension)
 
-Native OS accessibility trees cannot read HTML comments or all hidden DOM text. Load [browser-guard/](browser-guard/) as an unpacked Manifest V3 extension in Chrome/Chromium, paste the session pairing code from **Connections > Integrations**, and click **Guard this page**. Browser Guard scans visible/hidden text, HTML comments, attributes, and open Shadow DOM, and can only send a `stop` signal to Hover.
+Native OS accessibility trees cannot read HTML comments or all hidden DOM text. Load [browser-guard/](browser-guard/) as an unpacked Manifest V3 extension in Chrome/Chromium, paste the session pairing code from **Connections > Integrations**, and click **Guard this page**. Browser Guard scans top-frame text, HTML comments, `alt`/`title`/`aria-label` attributes, and open Shadow DOM (skipping editable form inputs), and can only send a `stop` signal to Hover.
 
 ---
 

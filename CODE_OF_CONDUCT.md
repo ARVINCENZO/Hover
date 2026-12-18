@@ -18,4 +18,4 @@ We pledge to make participation in the Hover project a harassment-free experienc
 
 ## Enforcement
 
-Maintainers may edit, remove, or reject comments, commits, issues, or pull requests that violate this Code of Conduct. Report concerns to `security@promptadvisers.com`.
+Maintainers may edit, remove, or reject comments, commits, issues, or pull requests that violate this Code of Conduct. Report concerns privately to the repository maintainers.
