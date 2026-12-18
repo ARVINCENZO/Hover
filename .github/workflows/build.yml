@@ -1,0 +1,132 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS-universal
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: Windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            arch: x64
+            bundles: nsis,msi
+          - platform: Windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+            bundles: nsis
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Select stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
+          rustup default stable
+      - name: Build assets
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test
+          npm run check:installer
+      - name: Inspect desktop layouts, accessible names and contrast
+        if: runner.os == 'macOS'
+        run: |
+          npx playwright install chromium webkit
+          npm run audit:ui -- artifacts/visual --contrast
+      - name: Test native backend and shared action policy
+        working-directory: src-rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo check --locked --no-default-features --all-targets
+      - name: Check microphone consent without access to a device
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -fblocks -Wall -Wextra -Werror -framework AVFoundation -framework Foundation scripts/direct-permission-test.m -o "$RUNNER_TEMP/check-direct"
+          "$RUNNER_TEMP/check-direct"
+      - name: Verify input listener recovery with simulated ports
+        if: runner.os == 'macOS'
+        run: scripts/check-input-monitor.sh
+      - name: Compile the isolated native media fixture
+        if: runner.os == 'macOS'
+        working-directory: src-rust
+        run: cargo clippy --locked --features custom-protocol --example audio_check -- -D warnings
+      - name: Verify the official MCP client over stdio and HTTP
+        run: |
+          cargo build --locked --manifest-path src-rust/Cargo.toml --bin guard_check --bin reflexdesk
+          node scripts/mcp-sdk.mjs
+          node scripts/mcp-sdk.mjs --parallel-clients
+      - name: Set up Python for the second MCP client
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check exported records with independent readers
+        run: |
+          cargo build --locked --manifest-path src-rust/Cargo.toml --example export_check
+          python scripts/import-check.py
+      - name: Verify rejection and recovery for every bridge permission combination
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.11.32
+          uv run --no-project --python 3.12 scripts/mcp-python.py
+      - name: Create macOS application, ZIP and disk image
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          rustup target add x86_64-apple-darwin
+          HOVER_SIGN_IDENTITY=- scripts/build-macos-app.sh --universal
+          node scripts/pack-guard.mjs
+          scripts/build-dmg.sh
+      - name: Create Windows installers and portable archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm run bundle -- --bundles ${{ matrix.bundles }} --target ${{ matrix.target }} --ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = 'src-rust/target/${{ matrix.target }}/release'
+          New-Item -ItemType Directory -Force release, artifacts/portable
+          Copy-Item "$bin/bundle/nsis/*.exe" release/
+          if (Test-Path "$bin/bundle/msi/*.msi") { Copy-Item "$bin/bundle/msi/*.msi" release/ }
+          Copy-Item "$bin/reflexdesk.exe" artifacts/portable/Hover.exe
+          if (Test-Path "$bin/WebView2Loader.dll") { Copy-Item "$bin/WebView2Loader.dll" artifacts/portable/ }
+          Compress-Archive -Path 'artifacts/portable/*' -DestinationPath release/Hover-Windows-${{ matrix.arch }}.zip
+          node scripts/pack-guard.mjs
+          Get-ChildItem release -File | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding ascii release/SHA256SUMS
+      - name: Retain local-build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: |
+            release/*.zip
+            release/*.dmg
+            release/*.msi
+            release/*.exe
+            release/SHA256SUMS
+            artifacts/visual/audit.json
+          if-no-files-found: error
+          retention-days: 10
