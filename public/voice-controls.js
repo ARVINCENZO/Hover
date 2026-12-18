@@ -35,15 +35,15 @@ const presetField = (service) =>
         : null
 
 export function voiceControls({ floating, send, read, state, save, config, notify, navigate }) {
-  const redraw = soundField($('.wave'), floating, read)
+  const redraw = soundField($('.wave'), floating ? 'bars' : 'ribbon', read)
   const redrawChannels = floating ? [] : [
-    soundField($('.input-wave'), true, () => {
+    soundField($('.input-wave'), 'input', () => {
       const { active, input, muted } = read()
       return { active, level: input, muted }
     }),
-    soundField($('.output-wave'), true, () => {
+    soundField($('.output-wave'), 'output', () => {
       const { active, output } = read()
-      return { active, level: output, text: 'Speaking' }
+      return { active, level: output }
     }),
   ]
   const chooser = $('#voice-chooser')

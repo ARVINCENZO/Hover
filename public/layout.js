@@ -207,12 +207,11 @@ function session() {
       <div id="mode-hint">I’ll ask before sensitive actions.</div>
     </div>
     <div class="sound">${wave}
-      <div class="voice-waves" aria-label="Live audio levels">
-        <div class="voice-channel"><span>Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
-        <div class="voice-channel"><span>Hover output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
-      </div>
+      <div class="voice-channel voice-input"><span>Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
       <div class="voice-switch"><div class="talk">${mic}${mute}</div>
-        ${voiceMenu}<span class="billing" hidden>Billed even on mute</span></div></div>
+        ${voiceMenu}<span class="billing" hidden>Billed even on mute</span></div>
+      <div class="voice-channel voice-output"><span>Hover output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
+    </div>
   </div>
   <aside class="voice-tools" aria-labelledby="voice-tools-title">
     <header><h2 id="voice-tools-title">Tool calls</h2><div class="button-row">

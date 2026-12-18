@@ -4533,7 +4533,7 @@ body.live[data-status='idle'] .compact .widget-strip .mute .ico {
 
 
 /* Voice fills the console and keeps the call visible beside its tools. */
-.voice-room-title, .voice-screen-link, .voice-waves, .voice-tools { display: none; }
+.voice-room-title, .voice-screen-link, .voice-channel, .voice-tools { display: none; }
 body[data-console-page='voice'] .desktop { grid-template-columns: minmax(0, 1fr); }
 body[data-console-page='voice'] .desktop > nav { display: none; }
 #session[data-view='voice'] {
@@ -4558,47 +4558,96 @@ body[data-console-page='voice'] .desktop > nav { display: none; }
   padding: 0;
   width: 100%;
 }
-#session[data-view='voice'] .welcome { width: 100%; }
+#session[data-view='voice'] .welcome {
+  display: grid;
+  grid-template: 'title call' auto 'screen call' auto / 1fr auto;
+  align-items: center;
+  width: 100%;
+}
+#session[data-view='voice'] .welcome > .state {
+  display: none;
+  grid-area: call;
+  justify-self: end;
+  margin: 0;
+}
+body.live #session[data-view='voice'] .welcome > .state { display: flex; }
 #session[data-view='voice'] .voice-room-title {
   display: block;
+  grid-area: title;
   margin: 0;
   color: #142942;
   font: 440 clamp(36px, 4.5vw, 56px)/1 var(--display);
 }
-#session[data-view='voice'] .voice-screen-link { display: inline-flex; pointer-events: auto; }
+#session[data-view='voice'] .voice-screen-link {
+  display: inline-flex;
+  grid-area: screen;
+  justify-self: start;
+  pointer-events: auto;
+}
 #session[data-view='voice'] :is(#session-name, #mode-hint, .session-chat, #composer, #setup, .starters, .sound > .wave, #plan, #answer, .telemetry) {
   display: none;
 }
 #session[data-view='voice'] .sound {
-  position: static;
+  position: relative;
+  inset: auto;
   display: grid;
-  width: 100%;
   grid-template-columns: minmax(0, 1fr);
-  gap: 22px;
+  width: 100%;
+  padding: 0;
+  border: 1px solid #dce5f3;
+  border-radius: 24px;
+  background: linear-gradient(168deg, #ecf6ff, #fbfcff 47%, #f2edfc);
+  box-shadow: 0 14px 42px #284b7d08, inset 0 1px #fff;
 }
-#session[data-view='voice'] .voice-waves {
-  display: grid;
-  gap: 11px;
-}
-.voice-channel {
-  background: #f3faff;
-  border: 1px solid #a9cce76b;
-  color: #135f99;
-  border-radius: 14px;
-  padding: 10px 14px;
+#session[data-view='voice'] .voice-channel {
+  position: relative;
+  display: block;
+  color: #235f93;
   font-size: 13px;
   font-weight: 600;
 }
-.voice-channel:has(.output-wave) {
-  background: #f8f5ff;
-  border-color: #bcb0ed70;
-  color: #604ab0;
+#session[data-view='voice'] .voice-output { color: #624599; }
+.voice-channel span {
+  position: absolute;
+  inset: 16px auto auto 22px;
+  z-index: 1;
 }
-.voice-channel canvas { display: block; width: 100%; height: clamp(72px, 11vh, 128px); }
+.voice-channel canvas {
+  display: block;
+  width: 100%;
+  height: clamp(114px, 17vh, 174px);
+}
 #session[data-view='voice'] .voice-switch {
   position: static;
   transform: none;
-  justify-self: start;
+  justify-self: center;
+  gap: 9px;
+  margin: -8px 0 -16px;
+}
+#session[data-view='voice'] .voice-switch > :is(.voice-menu, .billing) { position: static; }
+#session[data-view='voice'] .voice-switch > .voice-menu {
+  background: #ffffffa6;
+  color: #2a4569;
+}
+#session[data-view='voice'] .voice-switch > .voice-menu:hover { background: #fff; }
+#session[data-view='voice'] .voice-switch .billing { margin-top: -3px; }
+#session[data-view='voice'] .talk .mic {
+  width: 74px;
+  height: 74px;
+  border: 1px solid #ffffffa8;
+  color: #fff;
+  background: radial-gradient(ellipse at 31% 10%, #416995, #213d65 58%, #172d50);
+  box-shadow: 0 9px 23px #213d6536, inset 0 1px 2px #ffffff3d;
+}
+#session[data-view='voice'] .talk .mic:hover:not(:disabled) {
+  background: radial-gradient(ellipse at 31% 10%, #507da9, #2e507b 58%, #1d385f);
+}
+body.live #session[data-view='voice'] .talk .mic {
+  background: radial-gradient(ellipse at 31% 10%, #ad5452, #8c3c43 58%, #6f303b);
+  box-shadow: 0 9px 23px #8c3c4336, inset 0 1px 2px #ffffff3d;
+}
+body.live #session[data-view='voice'] .talk .mic:hover:not(:disabled) {
+  background: radial-gradient(ellipse at 31% 10%, #b75d5a, #99454b 58%, #7a3541);
 }
 #session[data-view='voice'] .desk-grid { grid-area: transcript; }
 #session[data-view='voice'] .voice-tools {
