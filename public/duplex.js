@@ -1,3 +1,4 @@
+import { speechAnalyser } from './speech-spectrum.js'
 import { DirectAudio, offerWithRoute } from './duplex-audio.js'
 import { tools as voiceTools } from './voice-tools.js'
 // WebRTC carries audio only. The native process owns Google authorization,
@@ -46,11 +47,11 @@ export class Captions {
 
 function meter(context, stream) {
   const source = context.createMediaStreamSource(stream)
-  const analyser = context.createAnalyser()
-  analyser.fftSize = 1024
+  const { node: analyser, read } = speechAnalyser(context)
   source.connect(analyser)
   const frame = new Float32Array(analyser.fftSize)
   return {
+    spectrum: read,
     level() {
       analyser.getFloatTimeDomainData(frame)
       let sum = 0
@@ -287,6 +288,13 @@ export class DuplexPeer {
   resetSpeech() {
     this.speaking = false
     this.speakingUntil = 0
+  }
+  meterSpectra(listening) {
+    if (this.ending || this.reconnecting) return {}
+    return {
+      mic: listening && !this.muted ? this.input?.spectrum() : undefined,
+      reply: this.leg?.output?.spectrum() ?? this.direct?.player.sampleSpectrum(),
+    }
   }
   meterLevels() {
     if (this.ending || this.reconnecting) return { input: 0, output: 0 }

@@ -1,3 +1,5 @@
+import { speechSpectrum } from './speech-spectrum.js'
+
 export const LEAD = 0.055
 export const FADE = 0.006
 export function pcm(samples, first = true) {
@@ -23,8 +25,12 @@ export class Player {
     this.ctx = ctx
     this.meter = ctx.createAnalyser?.()
     if (this.meter) {
-      this.meter.fftSize = 256
+      this.meter.fftSize = 1024
+      this.meter.minDecibels = -72
+      this.meter.maxDecibels = -21
+      this.meter.smoothingTimeConstant = 0.42
       this.meterSamples = new Float32Array(this.meter.fftSize)
+      this.readSpectrum = speechSpectrum(this.meter, ctx.sampleRate)
     }
     this.playing = new Set()
     this.until = 0
@@ -88,6 +94,9 @@ export class Player {
     }
     node.start(start)
     this.until = start + buf.duration
+  }
+  sampleSpectrum() {
+    return this.playing.size > 0 ? this.readSpectrum?.() : undefined
   }
   sampleLevel() {
     if (!this.meter || !this.playing.size) return 0

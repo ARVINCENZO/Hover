@@ -1182,11 +1182,30 @@ impl Desktop {
                         .get_webview_window("console")
                         .is_some_and(|w| w.is_visible().unwrap_or(false))
                 {
+                    let bands = |field: &str| {
+                        data[field]
+                            .as_array()
+                            .filter(|values| values.len() == 20)
+                            .map(|values| {
+                                values
+                                    .iter()
+                                    .map(|value| value.as_u64().unwrap_or(0).min(255) as u8)
+                                    .collect::<Vec<_>>()
+                            })
+                    };
                     send(
                         app,
                         "console",
                         "voice_meter",
-                        &json!({"id":data["id"],"input":data["input"].as_f64().unwrap_or(0.0).clamp(0.,1.),"output":data["output"].as_f64().unwrap_or(0.0).clamp(0.,1.),"status":crate::model::short(data["status"].as_str().unwrap_or(""),48),"muted":data["muted"]==true}),
+                        &json!({
+                            "id": data["id"],
+                            "input": data["input"].as_f64().unwrap_or(0.0).clamp(0., 1.),
+                            "output": data["output"].as_f64().unwrap_or(0.0).clamp(0., 1.),
+                            "status": crate::model::short(data["status"].as_str().unwrap_or(""), 48),
+                            "muted": data["muted"] == true,
+                            "mic_bands": bands("mic_bands"),
+                            "reply_bands": bands("reply_bands"),
+                        }),
                     );
                 }
             }

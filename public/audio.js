@@ -1,4 +1,5 @@
 import { Player, bytes64 } from './playout.js'
+import { speechAnalyser } from './speech-spectrum.js'
 export { LEAD, FADE, pcm } from './playout.js'
 export const WARM_MS = 1200
 export const TRANSIENT_MS = 300
@@ -133,7 +134,12 @@ export class Conversation {
         const participant = room?.localParticipant
         if (!participant || input.readyState !== 'live') throw Error('Voice input disconnected')
         input.enabled = !this.muted
-        if (this.direct) this.monitorReply(room, epoch)
+        // Observe the exact published mic and subscribed reply tracks.
+        const context = (this.context = this.direct?.context || new AudioContext())
+        void context.resume().catch(() => {})
+        const source = (this.source = context.createMediaStreamSource(new MediaStream([input])))
+        this.observeInput(context, source)
+        this.monitorReply(room, epoch, context)
         await participant.publishTrack(input, { source: 'microphone' })
         if (epoch !== this.epoch) return
         await session.setMicMuted(this.muted)
@@ -168,6 +174,7 @@ export class Conversation {
         // Duplex and Fish keep their independent barge-in paths.
         this.player = new Player(context, realtime, this.direct?.leveler)
         const source = context.createMediaStreamSource(media)
+        this.observeInput(context, source)
         const node = new AudioWorkletNode(context, 'desktop-input', { numberOfOutputs: 0 })
         this.node = node
         const stream = (this.stream = new LiveInput((data) => {
@@ -213,8 +220,15 @@ export class Conversation {
       }
     }
   }
-  monitorReply(room, epoch) {
-    const feed = this.direct
+  observeInput(context, source) {
+    const meter = speechAnalyser(context)
+    source.connect(meter.node)
+    this.inputSpectrum = meter.read
+  }
+  monitorReply(room, epoch, context = this.context ?? this.direct?.context) {
+    const reference = this.direct?.leveler
+    const meter = context.createAnalyser ? speechAnalyser(context) : null
+    this.outputSpectrum = meter?.read
     // LiveKit can publish backchannels as another track. Keep every
     // subscribed speaker attached, including across a reconnect.
     const sources = new Map()
@@ -231,14 +245,15 @@ export class Conversation {
         !track.mediaStreamTrack
       )
         return
-      const source = feed.context.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]))
+      const source = context.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]))
       sources.set(track, source)
+      if (meter) source.connect(meter.node)
       // Web Audio sums the actual playback on this local echo reference.
-      source.connect(feed.leveler, 0, 1)
+      if (reference) source.connect(reference, 0, 1)
     }
     room.on('trackSubscribed', attach)
     room.on('trackUnsubscribed', detach)
-    feed.detach = () => {
+    this.detachReply = () => {
       room.off('trackSubscribed', attach)
       room.off('trackUnsubscribed', detach)
       for (const track of sources.keys()) detach(track)
@@ -292,6 +307,15 @@ export class Conversation {
     leveler.connect(output)
     this.media = output.stream
     return this.media
+  }
+  visualSpectra() {
+    if (!this.open) return {}
+    const listening = !this.muted && !this.changingMute && !this.workflowReceipt
+    if (this.duplex) return this.duplex.meterSpectra(listening)
+    return {
+      mic: listening ? this.inputSpectrum?.() : undefined,
+      reply: this.player ? this.player.sampleSpectrum() : this.outputSpectrum?.(),
+    }
   }
   visualLevels() {
     if (!this.open) return { input: 0, output: 0 }
@@ -445,9 +469,10 @@ export class Conversation {
     this.fish = null
     clearTimeout(this.setupTimer)
     clearInterval(this.meter)
+    this.detachReply?.()
+    this.detachReply = this.inputSpectrum = this.outputSpectrum = null
     if (this.direct) {
       clearTimeout(this.direct.timer)
-      this.direct.detach?.()
       if (this.direct.raw !== this.media) this.direct.raw?.getTracks().forEach((t) => t.stop())
       if (this.direct.context !== this.context) this.direct.context.close().catch(() => {})
       this.direct = null

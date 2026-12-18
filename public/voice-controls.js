@@ -34,16 +34,23 @@ const presetField = (service) =>
         ? 'gemini_voice'
         : null
 
-export function voiceControls({ floating, send, read, state, save, config, notify, navigate }) {
-  const redraw = soundField($('.wave'), floating ? 'bars' : 'ribbon', read)
+export function voiceControls({ floating, send, read, readSpectra, state, save, config, notify, navigate }) {
+  const redraw = soundField($('.wave'), floating ? 'bars' : 'ribbon', () => {
+    const status = read()
+    if (status.active) {
+      const { mic, reply } = readSpectra()
+      return { ...status, bands: status.text === 'Speaking' ? reply : mic }
+    }
+    return status
+  })
   const redrawChannels = floating ? [] : [
     soundField($('.input-wave'), 'input', () => {
-      const { active, input, muted } = read()
-      return { active, level: input, muted }
+      const { active, muted } = read()
+      return { active, bands: readSpectra().mic, muted }
     }),
     soundField($('.output-wave'), 'output', () => {
-      const { active, output } = read()
-      return { active, level: output }
+      const { active } = read()
+      return { active, bands: readSpectra().reply }
     }),
   ]
   const chooser = $('#voice-chooser')
@@ -211,6 +218,7 @@ export function voiceControls({ floating, send, read, state, save, config, notif
       String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
   }
   function redrawMeters() {
+    redraw()
     for (const updateChannel of redrawChannels) updateChannel()
   }
   function update() {
@@ -225,13 +233,20 @@ export function voiceControls({ floating, send, read, state, save, config, notif
         monitor = setInterval(() => {
           const { id, input, output, text, muted } = read()
           if (!id) return
+          const bands = readSpectra()
           const mic = Math.round(Math.min(1, input) * 100) / 100
           const reply = Math.round(Math.min(1, output) * 100) / 100
-          const key = `${id}|${mic}|${reply}|${text}|${muted}`
-          if (key === lastMeterKey && !mic && !reply) return
+          const hasBands = bands.mic?.some(Boolean) || bands.reply?.some(Boolean) || false
+          const key = [id, mic, reply, text, muted, hasBands].join('|')
+          if (key === lastMeterKey && !mic && !reply && !hasBands) return
+          redraw()
           lastMeterKey = key
-          send('voice_meter', { id, input: mic, output: reply, status: text, muted }).catch(() => {})
-        }, 40)
+          send('voice_meter', {
+            id, input: mic, output: reply, status: text, muted,
+            mic_bands: bands.mic && Array.from(bands.mic),
+            reply_bands: bands.reply && Array.from(bands.reply),
+          }).catch(() => {})
+        }, 32)
     } else if (!active && tick) {
       clearInterval(monitor)
       clearInterval(tick)
@@ -286,7 +301,6 @@ export function voiceControls({ floating, send, read, state, save, config, notif
         title.classList.toggle('very-long', title.textContent.length > 21)
       }
     }
-    redraw()
     redrawMeters()
   }
   async function choose() {

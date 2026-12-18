@@ -54,6 +54,7 @@ let noticeTimer,
   statusStep = '',
   fireTask = '',
   meterAt = 0,
+  voiceBands = {},
   inputLevel = 0,
   outputLevel = 0,
   elapsed = 0,
@@ -1323,12 +1324,14 @@ function event(kind, payload) {
         voiceText = ''
         muted = false
         inputLevel = outputLevel = 0
+        voiceBands = {}
       }
       renderStatus()
       break
     case 'voice_meter':
       if (main && connected && (!payload.id || !voiceSession || payload.id === voiceSession)) {
         meterAt = performance.now()
+        voiceBands = { mic: payload.mic_bands, reply: payload.reply_bands }
         inputLevel = payload.input ?? (payload.status === 'Speaking' ? 0 : payload.value)
         outputLevel = payload.output ?? (payload.status === 'Speaking' ? payload.value : 0)
         voiceUI?.redrawMeters()
@@ -1444,6 +1447,7 @@ async function init() {
     save,
     config: ui?.config,
     notify,
+    readSpectra: () => floating ? voice.visualSpectra() : performance.now() - meterAt < 160 ? voiceBands : {},
     read: () => {
       const { input, output } = floating
         ? voice.visualLevels()

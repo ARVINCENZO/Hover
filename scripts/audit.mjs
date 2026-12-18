@@ -621,8 +621,11 @@ const run = async (engine) => {
             await emit('voice_state', { active: true, id: 'voice-workspace' })
             assert(await page.isVisible('.welcome .state'))
             const tool = { id: 'voice-workspace', callId: 'research-5', name: 'research_with_firecrawl' }
-            const meters = (input, output, muted = false) =>
-              emit('voice_meter', { id: tool.id, input, output, status: 'Speaking', muted })
+            const bands = (level) => Array.from({ length: 20 }, (_, i) => Math.round(255 * level * (1 - i / 23)))
+            const meters = (input, output, muted = false, micBands = bands(input)) =>
+              emit('voice_meter', {
+                id: tool.id, input, output, status: 'Speaking', muted, mic_bands: micBands, reply_bands: bands(output),
+              })
             const checkLevels = async (input, output) => {
               await page.waitForFunction(([mic, reply]) => {
                 const tall = (selector) => {
@@ -641,6 +644,21 @@ const run = async (engine) => {
             await checkLevels(false, false)
             await meters(0.85, 0)
             await checkLevels(true, false)
+            // The scalar reading stays constant. With only a high frequency
+            // band active, the visible peaks move from the center to the edges.
+            await page.emulateMedia({ reducedMotion: 'reduce' })
+            await meters(0.85, 0, false, bands(0).map((_, i) => i === 15 ? 255 : 0))
+            await page.waitForFunction(() => {
+              const canvas = document.querySelector('.input-wave')
+              const { width, height } = canvas
+              const top = Math.floor(height * 0.32)
+              const graphics = canvas.getContext('2d')
+              const left = graphics.getImageData(0, 0, Math.floor(width * 0.25), top).data
+              const middle = graphics.getImageData(Math.floor(width / 2), 0, 1, top).data
+              const hasBar = (data) => data.some((alpha, i) => i % 4 === 3 && alpha > 105)
+              return hasBar(left) && !hasBar(middle)
+            })
+            await page.emulateMedia({ reducedMotion: 'no-preference' })
             await meters(0.85, 0.9, true)
             await checkLevels(false, true)
             await meters(0.55, 0.83)
@@ -1890,9 +1908,18 @@ const run = async (engine) => {
             audioWorklet = { addModule: async () => {} }
             async resume() {}
             async close() {}
+            sampleRate = 48000
+            createAnalyser() {
+              return {
+                get frequencyBinCount() { return this.fftSize / 2 },
+                getByteFrequencyData(bins) { bins.fill(0) },
+                getFloatTimeDomainData(frame) { frame.fill(0) },
+              }
+            }
             createMediaStreamSource() {
               return {
                 connect: (node) => {
+                  if (!node.port) return
                   lab.listen = () => {
                     for (let i = 0; i < 45; i++) node.port.onmessage({ data: new Int16Array(16) })
                   }

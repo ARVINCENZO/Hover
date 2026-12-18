@@ -1,3 +1,5 @@
+import { SPEECH_BANDS } from './speech-spectrum.js'
+
 // A pair of ruled surfaces around the microphone. Each strand follows the
 // same set of cubic spans, interpolated between a front and back edge.
 const TAU = Math.PI * 2
@@ -109,69 +111,58 @@ function ribbon(g, w, h, time, amplitude, room, behind, gradient) {
   }
 }
 
-// Neon Jarvis-style bars, scaled for the floating talk control.
-function paintVoiceBars(g, w, h, phase, level, speaking, muted) {
-  const count = w > 140 ? 31 : 9
-  const step = w / count
-  g.strokeStyle = muted ? '#758396' : speaking ? '#6450bc' : '#1675be'
-  g.lineWidth = Math.min(w > 140 ? 5.5 : 2.1, step * 0.55)
-  g.lineCap = 'round'
-  g.beginPath()
-  for (let i = 0; i < count; i++) {
-    const center = 1 - Math.abs(2 * i / (count - 1) - 1)
-    const spread = 0.4 + 0.6 * center
-    const modulation = 0.53 + 0.47 * Math.abs(Math.sin(phase * 3 + i * 1.06))
-    const size = muted ? 1 : 2 + spread * (2 + level * modulation * (h - 5))
-    const x = (i + 0.5) * step
-    g.moveTo(x, (h - size) / 2)
-    g.lineTo(x, (h + size) / 2)
-  }
-  g.stroke()
-}
-
-// Each pair of points is the same measured level, mirrored around the
-// newest sample in the center. Silent input collapses to a single line.
-function paintEnvelope(g, w, h, history, cached) {
+// Mirror the speech spectrum from low frequencies at center to highs at
+// the edges. Each filament responds independently to its own frequency band.
+function paintSpectrum(g, w, h, bands, style, speaking) {
+  const compact = style === 'bars'
+  const purple = style === 'output' || (compact && speaking)
   const center = h / 2
-  const last = history.length - 1
-  const step = w / (last * 2)
-  if (!history.some(level => level > 0)) {
-    g.globalAlpha = 0.72
-    g.strokeStyle = cached.frontGrad
-    g.lineWidth = 1.5
+  const count = compact ? 9 : 2 * bands.length - 1
+  const mid = (count - 1) / 2
+  const step = w * (compact ? 1 : 0.88) / count
+  const width = Math.min(compact ? 2.5 : 6, step * 0.43)
+  const color = purple ? '#7850c0' : '#1677ae'
+  const bright = purple ? '#c5a9fb' : '#8de4f4'
+  const gradient = g.createLinearGradient(0, 0, 0, h)
+  gradient.addColorStop(0.12, bright)
+  gradient.addColorStop(0.5, color)
+  gradient.addColorStop(0.88, bright)
+  g.strokeStyle = color
+  g.globalAlpha = 0.24
+  g.lineWidth = 1
+  g.beginPath()
+  g.moveTo(0, center)
+  g.lineTo(w, center)
+  g.stroke()
+
+  g.lineCap = 'round'
+  for (let i = 0; i < count; i++) {
+    const distance = Math.abs(i - mid) / mid
+    const band = Math.round(distance * (bands.length - 1))
+    const power = bands[band]
+    if (power < 0.012) continue
+    const x = w / 2 + (i - mid) * step
+    const size = power * h * (0.87 - distance * 0.23)
+    g.globalAlpha = 0.45 + power * 0.55
+    g.strokeStyle = gradient
+    g.lineWidth = width
     g.beginPath()
-    g.moveTo(0, center)
-    g.lineTo(w, center)
+    g.moveTo(x, center - size / 2)
+    g.lineTo(x, center + size / 2)
     g.stroke()
-    return
-  }
-  const centerX = w / 2
-  // Smooth adjoining meter readings into strands. Each strand uses a
-  // slightly different horizontal spread, all sharing the same peaks.
-  for (let strand = -12; strand <= 12; strand++) {
-    const fraction = strand / 12
-    const edge = Math.abs(strand) === 12
-    const height = h * 0.45 * fraction
-    const spread = step * (1 + 0.4 * (1 - Math.abs(fraction)))
-    g.lineWidth = edge ? 1.7 : 1
-    g.globalAlpha = edge ? 0.98 : 0.58
-    g.strokeStyle = strand < 0 ? cached.backGrad : cached.frontGrad
-    g.beginPath()
-    g.moveTo(0, center)
-    let previousY = center
-    for (let i = -last; i <= last; i++) {
-      const age = Math.abs(i)
-      const x = centerX + i * spread
-      const y = center + height * history[age] * (1 - age / last)
-      g.quadraticCurveTo(x - spread, previousY, x - spread / 2, (previousY + y) / 2)
-      previousY = y
+    if (!compact && size > 16) {
+      g.globalAlpha = 0.52
+      g.strokeStyle = '#ffffff'
+      g.lineWidth = 1
+      g.beginPath()
+      g.moveTo(x - 0.4, center - size / 2 + 3)
+      g.lineTo(x - 0.4, center + size / 2 - 3)
+      g.stroke()
     }
-    g.lineTo(w, center)
-    g.stroke()
   }
 }
 
-function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, muted, history) {
+function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, bands) {
   const w = measuredW || canvas.clientWidth,
     h = measuredH || canvas.clientHeight
   if (!w || !h) return
@@ -186,8 +177,8 @@ function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, mut
   g.setTransform(d, 0, 0, d, 0, 0)
   g.clearRect(0, 0, w, h)
   g.save()
-  if (style === 'bars') {
-    paintVoiceBars(g, w, h, phase, energy, speaking, muted)
+  if (bands) {
+    paintSpectrum(g, w, h, bands, style, speaking)
     g.restore()
     return
   }
@@ -206,11 +197,6 @@ function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, mut
     g.globalAlpha = 0.84 + 0.16 * Math.sin(phase)
     g.drawImage(cached.dustLayer, 0, 0, w, h)
   }
-  if (history) {
-    paintEnvelope(g, w, h, history, cached)
-    g.restore()
-    return
-  }
   ribbon(g, w, h, phase, energy, room, true, cached.backGrad)
   ribbon(g, w, h, phase, energy, room, false, cached.frontGrad)
   g.restore()
@@ -218,54 +204,36 @@ function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, mut
 
 export function soundField(canvas, style, read) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
-  const channel = style === 'input' || style === 'output'
-  const history = channel ? new Float32Array(16) : null
+  const compact = style === 'bars'
+  const spectrum = new Float32Array(SPEECH_BANDS)
   let queued = 0,
-    last = 0,
-    power = 0,
     cw = canvas.clientWidth,
     ch = canvas.clientHeight
   const schedule = () => {
     if (!queued) queued = requestAnimationFrame(frame)
   }
-  function frame(time) {
+  function frame() {
     queued = 0
     if (document.hidden || !cw || !ch) {
-      history?.fill(0)
+      spectrum.fill(0)
       return
     }
-    const { active, level, text, muted } = read()
-    if (channel && active) {
-      if (muted || time - last > 250) history.fill(0)
-      if (time - last < 35 && !muted) {
-        schedule()
-        return
+    const { active, text, muted, bands } = read()
+    if (active || compact) {
+      let moving = false
+      for (let i = 0; i < spectrum.length; i++) {
+        const target = active && !muted ? Math.max(0, ((bands?.[i] || 0) - 16) / 239) : 0
+        const previous = spectrum[i]
+        const next = target > previous ? mix(previous, target, 0.58) : mix(previous, target, 0.29)
+        spectrum[i] = muted || motion.matches ? target : next < 0.012 ? 0 : next
+        if (Math.abs(spectrum[i] - target) > 0.012) moving = true
       }
-      last = time
-      // Compress speech peaks while keeping the room noise floor still.
-      const sample = muted || !Number.isFinite(level) ? 0 : Math.min(1, level)
-      const strength = Math.sqrt(Math.max(0, sample - 0.012))
-      if (motion.matches) history.fill(strength)
-      else {
-        history.copyWithin(1, 0, history.length - 1)
-        history[0] = strength
-      }
-      paint(canvas, style, 0, 0, cw, ch, false, muted, history)
-      if (!motion.matches && history.some(value => value > 0)) schedule()
+      paint(canvas, style, 0, 0, cw, ch, text === 'Speaking', spectrum)
+      if (!motion.matches && moving) schedule()
       return
     }
-    history?.fill(0)
-    if (active && !muted && !motion.matches) {
-      schedule()
-      if (time - last < 40) return
-      last = time
-      const input = Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0))
-      power = mix(power, input, input > power ? 0.58 : 0.26)
-      paint(canvas, style, time * 0.0022, power, cw, ch, text === 'Speaking', muted)
-    } else {
-      power = 0
-      paint(canvas, style, style === 'output' ? 1.2 : 0, 0, cw, ch, text === 'Speaking', muted)
-    }
+    spectrum.fill(0)
+    paint(canvas, style, style === 'output' ? 1.2 : 0, 0, cw, ch, text === 'Speaking')
   }
   new ResizeObserver((entries) => {
     const box = entries[0]?.contentRect
