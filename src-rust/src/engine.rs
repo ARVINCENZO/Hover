@@ -1306,6 +1306,10 @@ impl Runtime {
             && direct.is_none()
             && origin != Origin::Mcp
             && discovery::x_task(goal);
+        let grok_prompt =
+            (thread_prompt.is_none() && direct.is_none() && origin != Origin::Mcp && !x_search)
+                .then(|| discovery::grok_prompt(goal, origin == Origin::Voice))
+                .flatten();
         let resume_grok = x_search
             && cfg!(target_os = "macos")
             && goal.to_lowercase().contains("this grok reply");
@@ -1418,6 +1422,7 @@ impl Runtime {
             && close_tabs.is_none()
             && !unresolved_close
             && !x_search
+            && grok_prompt.is_none()
             && thread_prompt.is_none()
         {
             navigation = crate::navigation::parse(goal);
@@ -1457,6 +1462,7 @@ impl Runtime {
         }
         if origin == Origin::Local {
             let desktop = x_search
+                || grok_prompt.is_some()
                 || post_tabs.is_some()
                 || close_tabs.is_some()
                 || navigation.is_some()
@@ -1496,7 +1502,7 @@ impl Runtime {
                 } else if unresolved_close {
                     bail!("Which items should I close? If you mean the tabs Hover opened, say “close the tabs you just opened.”")
                 } else {
-                    job.process(&ctx,goal,navigation,ordered,post_tabs).await
+                    job.process(&ctx,goal,navigation,ordered,post_tabs,grok_prompt.as_deref()).await
                 }
             }=>result
         };
@@ -1915,6 +1921,7 @@ impl Run<'_> {
         navigation: Option<crate::navigation::Navigation>,
         ordered: Option<Vec<Step>>,
         post_tabs: Option<post_tabs::Request>,
+        grok_prompt: Option<&str>,
     ) -> Result<Value> {
         let engine = self.engine;
         if goal.eq_ignore_ascii_case("status") {
@@ -2129,7 +2136,7 @@ impl Run<'_> {
             }
         }
         self.log("routing", &c.k.redactor.display(goal), "", None, None, None)?;
-        if self.origin != Origin::Mcp && discovery::x_task(goal) {
+        if grok_prompt.is_some() || self.origin != Origin::Mcp && discovery::x_task(goal) {
             ensure!(
                 self.mode != Mode::Background,
                 "Choose a desktop mode to use Grok in the browser."
@@ -2146,7 +2153,7 @@ impl Run<'_> {
                 self.via = c.p.executor();
                 return self.agent_loop(c, goal, None).await;
             }
-            return self.grok_browser(c, goal).await;
+            return self.grok_browser(c, goal, grok_prompt).await;
         }
         #[cfg(feature = "desktop")]
         if let Some(value) = self.store_request(c, goal).await? {

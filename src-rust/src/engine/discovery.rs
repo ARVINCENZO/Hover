@@ -3,6 +3,68 @@ use crate::research::{public_url, requested_limit};
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// An explicit handoff to Grok is a browser action even when the question
+/// is unrelated to X posts. Only the delegated portion goes in the composer.
+pub(super) fn grok_prompt(goal: &str, voice: bool) -> Option<String> {
+    static DELEGATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?ix)^(?:",
+            r"(?:ask|tell)\ (?:the\ )?grok(?:\ (?:tab|on\ x))?\ (?:to\ )?",
+            r"|use\ grok(?:\ on\ x)?\ to\ ",
+            r")(?<prompt>.+)$"
+        ))
+        .unwrap()
+    });
+    static OPEN_AND: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?ix)^(?:go\ (?:to|on|into|onto)|open(?:\ up)?|switch\ to|visit|pull\ up)\ ",
+            r"(?:the\ )?grok(?:\ (?:tab|on\ x))?[,\s]+(?:(?:and|then)\ )+",
+            r"(?:(?:ask\ (?:it|grok)(?:\ to)?\ |(?:send|submit)\ (?:this|the)\ (?:prompt|question|request|message)[: ,]+)(?<prompt>.+)",
+            r"|(?<search>(?:search|find|research|look\ (?:for|up))\ .+))$"
+        )).unwrap()
+    });
+    static EDIT_ONLY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:don.?t|do not|without|before you)\s+(?:(?:hit|press) enter|(?:submit|send)(?:ing)?)\b").unwrap()
+    });
+    let normalized = goal.split_whitespace().collect::<Vec<_>>().join(" ");
+    static LEAD: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^(?:(?:okay|ok|hey|so|yeah)[, ]+)*").unwrap());
+    let normalized = LEAD.replace(&normalized, "");
+    let normalized = crate::navigation::without_prefix(&normalized);
+    // Speech can hear "Grok tab" as "Brock tab". Only accept the
+    // homophone in a browser-qualified voice request.
+    static SPOKEN_TAB: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?<lead>(?:(?:ask|tell|use|open(?: up)?|go (?:to|on|into|onto)|switch to|visit|pull up) (?:the )?))brock(?<target> (?:tab|on x))\b").unwrap()
+    });
+    let normalized = if voice {
+        SPOKEN_TAB.replace(&normalized, "${lead}Grok${target}")
+    } else {
+        normalized
+    };
+    let capture = DELEGATE
+        .captures(&normalized)
+        .or_else(|| OPEN_AND.captures(&normalized))?;
+    let prompt = capture
+        .name("prompt")
+        .or_else(|| capture.name("search"))?
+        .as_str()
+        .trim();
+    if EDIT_ONLY.is_match(prompt) {
+        return None;
+    }
+    let prompt = prompt
+        .strip_prefix('“')
+        .and_then(|text| text.strip_suffix('”'))
+        .or_else(|| {
+            prompt
+                .strip_prefix('"')
+                .and_then(|text| text.strip_suffix('"'))
+        })
+        .unwrap_or(prompt)
+        .trim();
+    (!prompt.is_empty()).then(|| prompt.to_owned())
+}
+
 pub(super) fn x_task(goal: &str) -> bool {
     static NETWORK: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(?:on(?:to)? x|(?:search|visit|open|to|from|on|across) x|x\.com|x posts?|tweets?|twitter|grok)\b").unwrap()
@@ -624,6 +686,53 @@ mod tests {
             assert!(research_topic(goal).is_none())
         }
     }
+    #[test]
+    fn accepts_spoken_grok_requests_without_requiring_x_search() {
+        for (goal, prompt) in [
+            (
+                "Go to the Grok tab and search for the top five use cases of using OpenAI Skydive.",
+                "search for the top five use cases of using OpenAI Skydive.",
+            ),
+            (
+                "Okay, can you ask Grok what are the best use cases?",
+                "what are the best use cases?",
+            ),
+            (
+                "Open Grok and send this prompt: “List three use cases.”",
+                "List three use cases.",
+            ),
+            (
+                "Go on Grok, then ask it to find three examples.",
+                "find three examples.",
+            ),
+            (
+                "Use Grok to research Skydive. Include sources.",
+                "research Skydive. Include sources.",
+            ),
+        ] {
+            assert_eq!(grok_prompt(goal, true).as_deref(), Some(prompt), "{goal}");
+        }
+        for goal in [
+            "Open Grok",
+            "Open Grok and close the tab",
+            "Open Grok and type this prompt: Test",
+            "Open Grok and ask it to draft a reply but don't submit it.",
+            "How do I ask Grok to search?",
+            "Compare Grok and Gemini.",
+            "Don't ask Grok to search.",
+            "Ask Morgan to open Grok.",
+        ] {
+            assert!(grok_prompt(goal, true).is_none(), "{goal}");
+        }
+        let misheard = "Go to the Brock tab and search for Skydive.";
+        assert_eq!(
+            grok_prompt(misheard, true).as_deref(),
+            Some("search for Skydive.")
+        );
+        assert!(grok_prompt(misheard, false).is_none());
+        assert!(grok_prompt("Ask Brock to bring coffee.", true).is_none());
+    }
+
     #[test]
     fn routes_research_before_opening_a_tab() {
         for goal in [

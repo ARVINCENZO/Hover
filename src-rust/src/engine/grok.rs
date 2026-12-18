@@ -400,6 +400,22 @@ impl Run<'_> {
             poll_ms = (poll_ms + 30).min(165);
         }
     }
+    fn grok_submission(&mut self, verified: bool) -> Result<Value> {
+        let answer = if verified {
+            "Grok has your prompt. The conversation is open in the browser."
+        } else {
+            "I pressed Enter in Grok after checking your prompt. Check the browser for the reply."
+        };
+        self.log(
+            if verified { "verified" } else { "unverified" },
+            answer,
+            "No retry sent",
+            None,
+            None,
+            None,
+        )?;
+        Ok(json!({"answer":answer,"message":answer,"verified":verified,"steps":2}))
+    }
     async fn grok_frame(&mut self, pid: u32, wid: u64) -> Result<Frame> {
         self.ready().await?;
         for (attempt, wait_ms) in [50u64, 100, 200, 0].into_iter().enumerate() {
@@ -412,7 +428,12 @@ impl Run<'_> {
         }
         unreachable!()
     }
-    pub(super) async fn grok_browser(&mut self, c: &Session<'_>, goal: &str) -> Result<Value> {
+    pub(super) async fn grok_browser(
+        &mut self,
+        c: &Session<'_>,
+        goal: &str,
+        delegated: Option<&str>,
+    ) -> Result<Value> {
         c.p.require_network()?;
         self.via = "Grok · X in browser".into();
         ensure!(
@@ -425,7 +446,7 @@ impl Run<'_> {
         let wanted = crate::research::requested_limit(goal).min(3);
         let browser = requested_browser(goal);
         self.step = 1;
-        let current = goal.to_lowercase().contains("this grok reply");
+        let current = delegated.is_none() && goal.to_lowercase().contains("this grok reply");
         let dev = self.engine.device.clone();
         let existing = if self.mode.drives_desktop() && cfg!(target_os = "macos") {
             tokio::task::spawn_blocking(move || {
@@ -482,14 +503,20 @@ impl Run<'_> {
                 tokio::time::sleep(Duration::from_millis(composer_wait)).await;
                 composer_wait = (composer_wait + 45).min(240);
             };
-            self.research_step(c, goal, Progress::Composer).await?;
+            if delegated.is_none() {
+                self.research_step(c, goal, Progress::Composer).await?;
+            }
             let window = f.window.id;
             let old = status_links(&f.x_page);
             let mut pick = agent::window_pick(&composer(&f).unwrap().id);
             pick.external = 1.;
             pick.model = "Grok composer".into();
-            let query = goal.split_whitespace().collect::<Vec<_>>().join(" ");
-            let prompt=format!("{query}. Rank the top {wanted} original posts by likes and reposts. Include each full x.com status URL on a separate line, counts and a reason. End with Search complete.");
+            let prompt = if let Some(prompt) = delegated {
+                prompt.to_owned()
+            } else {
+                let query = goal.split_whitespace().collect::<Vec<_>>().join(" ");
+                format!("{query}. Rank the top {wanted} original posts by likes and reposts. Include each full x.com status URL on a separate line, counts and a reason. End with Search complete.")
+            };
             let step = Step {
                 text: Some(prompt),
                 submit: true,
@@ -502,6 +529,26 @@ impl Run<'_> {
                 .await?
             {
                 return Ok(preview);
+            }
+            if let Some(prompt) = delegated {
+                // Enter was delivered to the checked composer. Only claim it
+                // was accepted if the same tab shows the new conversation.
+                self.engine.lock.hands_off(self.ticket);
+                for pause in [80, 200, 390, 670] {
+                    tokio::time::sleep(Duration::from_millis(pause)).await;
+                    match self.grok_frame(pid, window).await {
+                        Ok(view) if view.x_page.url == GROK => {
+                            if !view.x_page.draft
+                                && view.x_page.text.iter().any(|text| text == prompt)
+                            {
+                                return self.grok_submission(true);
+                            }
+                        }
+                        Ok(view) if on_grok(&view.x_page.url) => return self.grok_submission(true),
+                        _ => break,
+                    }
+                }
+                return self.grok_submission(false);
             }
             (window, old)
         };
