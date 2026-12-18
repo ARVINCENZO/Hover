@@ -210,6 +210,9 @@ export function voiceControls({ floating, send, read, state, save, config, notif
     clock.textContent =
       String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
   }
+  function redrawMeters() {
+    for (const updateChannel of redrawChannels) updateChannel()
+  }
   function update() {
     const { active, muted } = read()
     const service = state().prefs.voice
@@ -225,10 +228,10 @@ export function voiceControls({ floating, send, read, state, save, config, notif
           const mic = Math.round(Math.min(1, input) * 100) / 100
           const reply = Math.round(Math.min(1, output) * 100) / 100
           const key = `${id}|${mic}|${reply}|${text}|${muted}`
-          if (key === lastMeterKey) return
+          if (key === lastMeterKey && !mic && !reply) return
           lastMeterKey = key
           send('voice_meter', { id, input: mic, output: reply, status: text, muted }).catch(() => {})
-        }, 65)
+        }, 40)
     } else if (!active && tick) {
       clearInterval(monitor)
       clearInterval(tick)
@@ -284,7 +287,7 @@ export function voiceControls({ floating, send, read, state, save, config, notif
       }
     }
     redraw()
-    for (const updateChannel of redrawChannels) updateChannel()
+    redrawMeters()
   }
   async function choose() {
     const active = read().active
@@ -350,5 +353,5 @@ export function voiceControls({ floating, send, read, state, save, config, notif
       notify('Set up a private Fish Agent to start a call.')
     }
   }
-  return { update, choose, select, close: () => chooser?.close() }
+  return { update, redrawMeters, choose, select, close: () => chooser?.close() }
 }

@@ -204,7 +204,7 @@ export class Conversation {
       if (epoch === this.epoch) {
         clearTimeout(this.setupTimer)
         this.ready = true
-        this.update(muted ? 'Muted' : 'Ready · speak now')
+        this.update(muted ? 'Muted' : 'Listening')
       }
     } catch (error) {
       if (epoch === this.epoch) {
@@ -468,7 +468,7 @@ export class Conversation {
     this.source = null
     this.context?.close().catch(() => {})
     this.context = null
-    this.level = 0
+    this.level = this.outputLevel = 0
     this.update(reason)
     await Promise.allSettled([id && this.send('voice_close', { id }), fish?.end(), peer?.end()])
   }

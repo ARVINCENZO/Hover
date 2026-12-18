@@ -24,6 +24,16 @@ const pct = (v) => Math.round((v || 0) * 100) + '%'
 const ms = (v) => (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v)))
 const plain = (value) => String(value ?? '').replace(/[\u2013\u2014]/g, '-')
 const clockTotal = (c) => Object.keys(clockNames).reduce((t, k) => t + (c?.[k] || 0), 0)
+const toolIcons = new Map([
+  ['save_memory', 'stack'],
+  ['recall_memory', 'stack'],
+  ['inspect_screen', 'monitor'],
+  ['run_desktop_task', 'cursor-click'],
+  ['control_app_ui', 'squares-four'],
+  ['control_studio', 'sliders-horizontal'],
+  ['generate_image', 'image-square'],
+])
+
 const phases = {
   verified: 'check-circle',
   blocked: 'shield-warning',
@@ -140,7 +150,7 @@ export function consoleUI(ctx) {
       showVoiceTools()
       chooseLog('speech')
       showSpeech()
-    } else if (name === 'session' && speechDirty && log === 'speech') showSpeech()
+    } else if (name === 'session' && log === 'speech') showSpeech()
     if (name === 'connections') {
       config.panel(panel || undefined)
       config.probe().catch((e) => notify(e, true))
@@ -292,29 +302,45 @@ export function consoleUI(ctx) {
             const line =
               t.role === 'tool'
                 ? `<div class="speech-line receipt" data-tone="${t.tone}"><span>Hover</span><p>${t.firecrawl ? fireIcon : icon(t.glyph)}${safe(t.text)}</p></div>`
-                : `<div class="speech-line"><span>${t.role === 'user' ? 'You' : t.interrupted ? 'Interrupted' : 'Assistant'}</span>${t.role === 'user' ? `<p>${safe(t.text)}</p>` : `<div class="markdown-message">${mdHtml(t, t.text)}</div>`}</div>`
+                : `<div class="speech-line" data-speaker="${t.role}"><span>${t.role === 'user' ? 'You' : t.interrupted ? 'Interrupted' : 'Assistant'}</span>${t.role === 'user' ? `<p>${safe(t.text)}</p>` : `<div class="markdown-message">${mdHtml(t, t.text)}</div>`}</div>`
             return divider + line
           })
           .join('')
-      : empty(
-          'microphone',
-          inCall ? 'Ready for a conversation' : 'No conversation yet',
-          inCall
-            ? 'Your words and replies will appear here.'
-            : 'Start a call to see the transcript in this window.',
-        )
+      : active === 'voice'
+        ? `<div class="voice-transcript-empty">${icon('chats-circle')}${inCall ? 'Your conversation will appear here.' : 'Start a call to see your transcript.'}</div>`
+        : empty(
+            'microphone',
+            inCall ? 'Ready for a conversation' : 'No conversation yet',
+            inCall
+              ? 'Your words and replies will appear here.'
+              : 'Start a call to see the transcript in this window.',
+          )
   }
   function showVoiceTools() {
     if (active !== 'voice') return
     const rows = Array.from(voiceTools.values()).reverse()
+    const count = $('#voice-tool-count')
+    count.hidden = !rows.length
+    count.textContent = rows.length
     $('#voice-tool-list').innerHTML = rows.length
-      ? rows.map(({ title, status, detail, tone, panel }) =>
-          `<article class="voice-tool" data-tone="${tone}">
-            <div><b>${safe(title)}</b><span>${safe(status)}</span></div>
-            ${detail ? `<p>${safe(detail)}</p>` : ''}
-            ${panel ? `<button class="soft" type="button" data-tab="${panel}">Open ${panel === 'research' ? 'Research' : 'Studio'}</button>` : ''}
-          </article>`).join('')
-      : '<p class="hint">Tool calls will appear here during the conversation.</p>'
+      ? rows.map(({ name, title, status, detail, tone, panel }) => {
+          const symbol = name === 'research_with_firecrawl' ? fireIcon : icon(toolIcons.get(name) || 'wrench')
+          return `<article class="voice-tool" data-tone="${tone}">
+            <span class="tool-symbol">${symbol}</span>
+            <div class="tool-summary">
+              <div><b>${safe(title)}</b><span>${safe(status)}</span></div>
+              ${detail ? `<p>${safe(detail)}</p>` : ''}
+              ${panel ? `<button type="button" data-tab="${panel}">Open ${panel === 'research' ? 'Research' : 'Studio'}${icon('arrow-right')}</button>` : ''}
+            </div>
+          </article>`
+        }).join('')
+      : `<div class="voice-tools-empty">
+          <div class="tool-orbit" aria-hidden="true">
+            <img src="./brand.svg" alt="">
+            ${['globe', 'image-square', 'cursor-click', 'stack'].map((glyph) => `<span>${icon(glyph)}</span>`).join('')}
+          </div>
+          <p>When Hover uses a tool, you’ll see its progress and results here.</p>
+        </div>`
   }
   function trackVoiceTool(event) {
     const line = voiceLine(event)
@@ -327,7 +353,7 @@ export function consoleUI(ctx) {
     const panel = event.ok === true
       ? { research: 'research', studio: 'studio' }[event.receipt]
       : undefined
-    voiceTools.set(key, { title, status, detail: line?.text, tone: line?.tone || 'working', panel })
+    voiceTools.set(key, { name: event.name, title, status, detail: line?.text, tone: line?.tone || 'working', panel })
     if (voiceTools.size > 30) voiceTools.delete(voiceTools.keys().next().value)
     showVoiceTools()
   }

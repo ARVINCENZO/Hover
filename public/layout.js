@@ -202,22 +202,19 @@ function session() {
     <div class="welcome">
       <div class="state">${status}${voiceTime}</div>
       <h1 id="session-name">Welcome.</h1>
-      <h1 class="voice-room-title">Voice</h1>
-      <button type="button" class="voice-screen-link screen-link" data-tab="connections" data-destination="permissions"></button>
+      <h1 class="voice-room-title">Voice <em>session</em></h1>
+      <button type="button" class="voice-screen-link screen-link" data-tab="connections" data-destination="permissions">${icon('monitor')}<span></span></button>
       <div id="mode-hint">I’ll ask before sensitive actions.</div>
     </div>
     <div class="sound">${wave}
-      <div class="voice-channel voice-input"><span>Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
+      <div class="voice-channel voice-input"><span>${icon('microphone')}Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
       <div class="voice-switch"><div class="talk">${mic}${mute}</div>
         ${voiceMenu}<span class="billing" hidden>Billed even on mute</span></div>
-      <div class="voice-channel voice-output"><span>Hover output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
+      <div class="voice-channel voice-output"><span>${icon('speaker-high')}Hover output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
     </div>
   </div>
   <aside class="voice-tools" aria-labelledby="voice-tools-title">
-    <header><h2 id="voice-tools-title">Tool calls</h2><div class="button-row">
-      <button type="button" class="soft" data-action="minimize-voice">Minimize</button>
-      <button type="button" class="soft" data-tab="session">Back to Session</button>
-    </div></header>
+    <header>${icon('wrench')}<h2 id="voice-tools-title">Tool calls</h2><span id="voice-tool-count" hidden></span></header>
     <div id="voice-tool-list" role="log" aria-label="Voice tool calls"></div>
   </aside>
   <div class="session-chat">${chatToolbar}${chatModel}</div>
@@ -363,7 +360,14 @@ export function consoleView() {
     <div class="aside-foot">${nav('connections')}</div>
   </nav>
   <article>
-    <header class="app-head"><div class="vessel">${icon('stack-simple')}${select('vessel', executors, 'Active execution model', 'bare')}</div><span class="divider"></span><button class="reflex-link" data-tab="connections" data-destination="planner">${icon('lightning')}<span id="reflex-label"></span></button><span class="push"></span><button class="link float-launch" data-action="widget">${icon('cursor')} Command bar <kbd id="hotkey" aria-hidden="true">⌥ Space</kbd></button>${stop}</header>
+    <header class="app-head">
+      <div class="voice-brand">${mark}<b>Hover</b></div>
+      <div class="vessel">${icon('stack-simple')}${select('vessel', executors, 'Active execution model', 'bare')}</div><span class="divider"></span><button class="reflex-link" data-tab="connections" data-destination="planner">${icon('lightning')}<span id="reflex-label"></span></button><span class="push"></span><button class="link float-launch" data-action="widget">${icon('cursor')} Command bar <kbd id="hotkey" aria-hidden="true">⌥ Space</kbd></button>${stop}
+      <div class="voice-window-controls">
+        <button type="button" data-action="minimize-voice">${icon('minus')}Minimize</button>
+        <button type="button" data-tab="session">${icon('arrow-left')}Back to Session</button>
+      </div>
+    </header>
     <div id="scroll">${session() + research() + studio() + memory() + workspace() + codePanel()}<section id="connections" class="page" hidden></section></div>
   </article>
   <div id="notice" role="status" hidden></div>

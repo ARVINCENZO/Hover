@@ -129,7 +129,49 @@ function paintVoiceBars(g, w, h, phase, level, speaking, muted) {
   g.stroke()
 }
 
-function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, muted) {
+// Each pair of points is the same measured level, mirrored around the
+// newest sample in the center. Silent input collapses to a single line.
+function paintEnvelope(g, w, h, history, cached) {
+  const center = h / 2
+  const last = history.length - 1
+  const step = w / (last * 2)
+  if (!history.some(level => level > 0)) {
+    g.globalAlpha = 0.72
+    g.strokeStyle = cached.frontGrad
+    g.lineWidth = 1.5
+    g.beginPath()
+    g.moveTo(0, center)
+    g.lineTo(w, center)
+    g.stroke()
+    return
+  }
+  const centerX = w / 2
+  // Smooth adjoining meter readings into strands. Each strand uses a
+  // slightly different horizontal spread, all sharing the same peaks.
+  for (let strand = -12; strand <= 12; strand++) {
+    const fraction = strand / 12
+    const edge = Math.abs(strand) === 12
+    const height = h * 0.45 * fraction
+    const spread = step * (1 + 0.4 * (1 - Math.abs(fraction)))
+    g.lineWidth = edge ? 1.7 : 1
+    g.globalAlpha = edge ? 0.98 : 0.58
+    g.strokeStyle = strand < 0 ? cached.backGrad : cached.frontGrad
+    g.beginPath()
+    g.moveTo(0, center)
+    let previousY = center
+    for (let i = -last; i <= last; i++) {
+      const age = Math.abs(i)
+      const x = centerX + i * spread
+      const y = center + height * history[age] * (1 - age / last)
+      g.quadraticCurveTo(x - spread, previousY, x - spread / 2, (previousY + y) / 2)
+      previousY = y
+    }
+    g.lineTo(w, center)
+    g.stroke()
+  }
+}
+
+function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, muted, history) {
   const w = measuredW || canvas.clientWidth,
     h = measuredH || canvas.clientHeight
   if (!w || !h) return
@@ -164,6 +206,11 @@ function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, mut
     g.globalAlpha = 0.84 + 0.16 * Math.sin(phase)
     g.drawImage(cached.dustLayer, 0, 0, w, h)
   }
+  if (history) {
+    paintEnvelope(g, w, h, history, cached)
+    g.restore()
+    return
+  }
   ribbon(g, w, h, phase, energy, room, true, cached.backGrad)
   ribbon(g, w, h, phase, energy, room, false, cached.frontGrad)
   g.restore()
@@ -171,6 +218,8 @@ function paint(canvas, style, phase, energy, measuredW, measuredH, speaking, mut
 
 export function soundField(canvas, style, read) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  const channel = style === 'input' || style === 'output'
+  const history = channel ? new Float32Array(16) : null
   let queued = 0,
     last = 0,
     power = 0,
@@ -181,8 +230,31 @@ export function soundField(canvas, style, read) {
   }
   function frame(time) {
     queued = 0
-    if (document.hidden || !cw || !ch) return
+    if (document.hidden || !cw || !ch) {
+      history?.fill(0)
+      return
+    }
     const { active, level, text, muted } = read()
+    if (channel && active) {
+      if (muted || time - last > 250) history.fill(0)
+      if (time - last < 35 && !muted) {
+        schedule()
+        return
+      }
+      last = time
+      // Compress speech peaks while keeping the room noise floor still.
+      const sample = muted || !Number.isFinite(level) ? 0 : Math.min(1, level)
+      const strength = Math.sqrt(Math.max(0, sample - 0.012))
+      if (motion.matches) history.fill(strength)
+      else {
+        history.copyWithin(1, 0, history.length - 1)
+        history[0] = strength
+      }
+      paint(canvas, style, 0, 0, cw, ch, false, muted, history)
+      if (!motion.matches && history.some(value => value > 0)) schedule()
+      return
+    }
+    history?.fill(0)
     if (active && !muted && !motion.matches) {
       schedule()
       if (time - last < 40) return

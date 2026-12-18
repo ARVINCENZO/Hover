@@ -621,7 +621,31 @@ const run = async (engine) => {
             await emit('voice_state', { active: true, id: 'voice-workspace' })
             assert(await page.isVisible('.welcome .state'))
             const tool = { id: 'voice-workspace', callId: 'research-5', name: 'research_with_firecrawl' }
-            await emit('voice_meter', { id: tool.id, input: 0.22, output: 0.83, status: 'Speaking' })
+            const meters = (input, output, muted = false) =>
+              emit('voice_meter', { id: tool.id, input, output, status: 'Speaking', muted })
+            const checkLevels = async (input, output) => {
+              await page.waitForFunction(([mic, reply]) => {
+                const tall = (selector) => {
+                  const canvas = document.querySelector(selector)
+                  const { width, height } = canvas
+                  const pixels = canvas.getContext('2d').getImageData(Math.floor(width / 2), 0, 1, height).data
+                  for (let y = 0; y < height * 0.35; y++) {
+                    if (pixels[4 * y + 3] > 105) return true
+                  }
+                  return false
+                }
+                return tall('.input-wave') === mic && tall('.output-wave') === reply
+              }, [input, output])
+            }
+            await meters(0, 0)
+            await checkLevels(false, false)
+            await meters(0.85, 0)
+            await checkLevels(true, false)
+            await meters(0.85, 0.9, true)
+            await checkLevels(false, true)
+            await meters(0.55, 0.83)
+            await checkLevels(true, true)
+            await emit('voice', { id: tool.id, type: 'text', role: 'user', text: 'Find recent research on tidal energy.', final: true })
             await emit('voice', { ...tool, type: 'tool_started' })
             await page.locator('#voice-tool-list .voice-tool').getByText('Running').waitFor()
             await emit('voice', { ...tool, type: 'tool', ok: true, receipt: 'research' })
@@ -629,6 +653,11 @@ const run = async (engine) => {
             assert.equal(await page.locator('#voice-tool-list .voice-tool').count(), 1)
             assert(await page.isVisible('#voice-tool-list [data-tab="research"]'))
             await snap('voice-workspace-live')
+            await meters(0, 0)
+            await checkLevels(false, false)
+            await page.setViewportSize({ width: 940, height: 660 })
+            await snap('voice-workspace-compact')
+            await page.setViewportSize({ width, height })
             await page.emulateMedia({ reducedMotion: 'reduce' })
             await emit('studio_start', { req_id: 'voice-image', prompt: 'Test artwork', ratio: '16:9', size: '1K' })
             assert(await page.isVisible('#session[data-view="voice"]'))

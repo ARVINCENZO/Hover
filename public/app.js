@@ -53,6 +53,7 @@ let noticeTimer,
   snapshotId = 0,
   statusStep = '',
   fireTask = '',
+  meterAt = 0,
   inputLevel = 0,
   outputLevel = 0,
   elapsed = 0,
@@ -613,7 +614,7 @@ function renderStatus() {
     ? compactError && permissionIssue
       ? accessPrompt(state, permissionIssue).label || compactResult
       : compactResult
-    : compact && live
+    : live && (compact || main)
       ? {
           'Ready · speak now': 'Listening',
           'Calibrating microphone': 'Starting',
@@ -739,7 +740,7 @@ function renderStatus() {
         ? 'Screen + images'
         : 'Screen labels'
       : 'Screen off'
-    $('.voice-screen-link').textContent = $('#model-state').textContent
+    $('.voice-screen-link span').textContent = $('#model-state').textContent
     for (const link of all('.screen-link')) link.classList.toggle('sharing', !!state.prefs.screen)
   }
   voiceUI?.update()
@@ -1327,8 +1328,10 @@ function event(kind, payload) {
       break
     case 'voice_meter':
       if (main && connected && (!payload.id || !voiceSession || payload.id === voiceSession)) {
+        meterAt = performance.now()
         inputLevel = payload.input ?? (payload.status === 'Speaking' ? 0 : payload.value)
         outputLevel = payload.output ?? (payload.status === 'Speaking' ? payload.value : 0)
+        voiceUI?.redrawMeters()
         if (voiceText !== payload.status || muted !== !!payload.muted) {
           muted = !!payload.muted
           voiceText = payload.status
@@ -1444,7 +1447,9 @@ async function init() {
     read: () => {
       const { input, output } = floating
         ? voice.visualLevels()
-        : { input: inputLevel, output: outputLevel }
+        : performance.now() - meterAt < 250
+          ? { input: inputLevel, output: outputLevel }
+          : { input: 0, output: 0 }
       return {
         active: floating ? !!voice.open : connected,
         level: Math.max(input, output),
