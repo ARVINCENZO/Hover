@@ -103,7 +103,8 @@ function fitPill() {
       const w = b.offsetWidth
       return sum + (w ? w + 3 : 0)
     }, 0)
-    const width = Math.max(100, Math.min(332, Math.ceil((label + buttons + 26) / 2) * 2))
+    const waveWidth = $('.wave').offsetWidth
+    const width = Math.max(100, Math.min(332, Math.ceil((label + buttons + (waveWidth ? waveWidth + 7 : 0) + 26) / 2) * 2))
     if (width === lastPillWidth) return
     lastPillWidth = width
     send('resize_widget', { view: 'compact', width }).catch(() => {
@@ -737,7 +738,8 @@ function renderStatus() {
         ? 'Screen + images'
         : 'Screen labels'
       : 'Screen off'
-    $('.screen-link').classList.toggle('sharing', !!state.prefs.screen)
+    $('.voice-screen-link').textContent = $('#model-state').textContent
+    for (const link of all('.screen-link')) link.classList.toggle('sharing', !!state.prefs.screen)
   }
   voiceUI?.update()
 }
@@ -1439,7 +1441,7 @@ async function init() {
     notify,
     read: () => ({
       active: floating ? !!voice?.open : connected,
-      level: floating ? voice.level : level,
+      level: floating ? voice.visualLevel() : level,
       id: floating ? voice?.id : voiceSession,
       text: voiceText,
       muted: floating ? voice.muted : muted,
@@ -1618,13 +1620,23 @@ async function init() {
       })
     if (action === 'mic') protect(null, toggleVoice)
     if (action === 'mute') protect(null, () => (floating ? voice.toggleMute() : send('voice_mute')))
-    if (action === 'choose-voice') protect(null, voiceUI.choose)
+    if (action === 'choose-voice')
+      protect(null, () => {
+        if (main && state.prefs.voice === 'fish_realtime' && $('#session').dataset.view !== 'voice') {
+          ui.tab('voice')
+        } else return voiceUI.choose()
+      })
     if (action === 'dismiss-voice') voiceUI.close()
     if (action === 'voice-settings') {
       voiceUI.close()
       ui.tab('connections', '', 'voice')
     }
-    if (b.dataset.service) protect(b, () => voiceUI.select(b.dataset.service))
+    if (b.dataset.service) protect(b, async () => {
+      const service = b.dataset.service
+      await voiceUI.select(service)
+      if (main && service === 'fish_realtime' && state.keys.fish && state.prefs.voice === service)
+        ui.tab('voice')
+    })
   })
   let lastEsc = -1000
   document.addEventListener('keydown', (e) => {

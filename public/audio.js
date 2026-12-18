@@ -292,6 +292,11 @@ export class Conversation {
     this.media = output.stream
     return this.media
   }
+  visualLevel() {
+    if (this.muted) return 0
+    if (this.player?.active()) return this.player.sampleLevel()
+    return this.level
+  }
   receive(e) {
     if (!this.open || (e.id && e.id !== this.id)) return
     switch (e.type) {
@@ -308,7 +313,6 @@ export class Conversation {
       case 'audio':
         if (this.player && !this.workflowReceipt) {
           this.player.push(e.data)
-          this.level = 0.65
           if (!this.muted) this.update('Speaking')
         }
         break

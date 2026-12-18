@@ -67,6 +67,7 @@ export const clockNames = {
 }
 export const tabs = {
   session: ['waveform', 'Session'],
+  voice: ['microphone', 'Voice'],
   research: ['globe-hemisphere-west', 'Research'],
   studio: ['image-square', 'Studio'],
   memory: ['stack', 'Memory'],
@@ -201,6 +202,8 @@ function session() {
     <div class="welcome">
       <div class="state">${status}${voiceTime}</div>
       <h1 id="session-name">Welcome.</h1>
+      <h1 class="voice-room-title">Voice</h1>
+      <button type="button" class="voice-screen-link screen-link" data-tab="connections" data-destination="permissions"></button>
       <div id="mode-hint">I’ll ask before sensitive actions.</div>
     </div>
     <div class="sound">${wave}<div class="voice-switch"><div class="talk">${mic}${mute}</div>
@@ -343,6 +346,7 @@ export function consoleView() {
   return `<div class="desktop">
   <nav aria-label="Workspace"><div class="logo">${mark}<b>Hover</b></div><div class="nav-items">
     ${nav('session')}
+    ${nav('voice')}
     <div class="nav-group">Tools</div>
     ${['research', 'studio', 'code', 'memory', 'workspace'].map(nav).join('')}</div>
     <div class="aside-foot">${nav('connections')}</div>

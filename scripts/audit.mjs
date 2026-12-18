@@ -599,6 +599,18 @@ const run = async (engine) => {
           await action('choose-voice')
           await click('#voice-chooser [data-service="' + voice + '"]')
           await page.waitForFunction((v) => lab.state.prefs.voice === v, voice)
+          if (voice === 'fish_realtime' && await page.evaluate(() => !!lab.state.keys.fish)) {
+            await page.locator('nav [data-tab="voice"].active').waitFor()
+            assert(await page.isVisible('.voice-room-title'))
+            assert(await page.isVisible('#speech'))
+            assert(await page.isHidden('#composer'))
+            await tab('session')
+            const catalogRequests = (await calls('list_fish_voices')).length
+            await action('choose-voice')
+            assert(await page.isVisible('nav [data-tab="voice"].active'))
+            assert(await page.isHidden('#voice-chooser'))
+            assert.equal((await calls('list_fish_voices')).length, catalogRequests)
+          }
           assert.equal(await page.inputValue('#vessel'), 'codex')
           assert.equal((await calls('voice_toggle')).length, 0)
           if (voice === 'duplex') {
@@ -625,7 +637,6 @@ const run = async (engine) => {
             assert(await page.isHidden('.call-time'))
           }
           if (voice === 'fish_realtime') {
-            assert.equal((await calls('list_fish_voices')).length, 0)
             await action('choose-voice')
             await page.waitForFunction(() => document.querySelector('#output-voice optgroup[label="My Fish voices"] option')?.textContent === 'Workspace clone')
             await page.selectOption('#output-voice', 'a'.repeat(32))
@@ -721,6 +732,7 @@ const run = async (engine) => {
         await click('[data-mode="drive"]')
         await page.fill('#goal', 'Refresh metrics')
         await page.keyboard.press('Enter')
+        await click('[data-log="actions"]')
         await page.waitForSelector('.entry')
         assert.equal((await calls('run')).length, 1)
         await page.evaluate(() => {
@@ -1848,6 +1860,8 @@ const run = async (engine) => {
         await action('minimize')
         await pill()
         assert(await page.isVisible('.mini-end'))
+        assert(await page.isVisible('.compact .wave'))
+        assert(await page.isVisible('.compact .mute'))
         assert(await page.isHidden('.compact .stop'))
         const call = (await calls('voice_open')).at(-1).data.id
         const speech = (data) => emit('voice', { id: call, ...data })

@@ -97,7 +97,27 @@ function ribbon(g, w, h, time, amplitude, small, behind, gradient) {
   }
 }
 
-export function paint(canvas, small, phase, energy, measuredW, measuredH) {
+// Neon Jarvis-style bars, scaled for the floating talk control.
+function paintVoiceBars(g, w, h, phase, level, speaking, muted) {
+  const count = w > 140 ? 31 : 9
+  const step = w / count
+  g.strokeStyle = muted ? '#758396' : speaking ? '#6450bc' : '#1675be'
+  g.lineWidth = Math.min(w > 140 ? 5.5 : 2.1, step * 0.55)
+  g.lineCap = 'round'
+  g.beginPath()
+  for (let i = 0; i < count; i++) {
+    const center = 1 - Math.abs(2 * i / (count - 1) - 1)
+    const spread = 0.4 + 0.6 * center
+    const modulation = 0.53 + 0.47 * Math.abs(Math.sin(phase * 3 + i * 1.06))
+    const size = muted ? 1 : 2 + spread * (2 + level * modulation * (h - 5))
+    const x = (i + 0.5) * step
+    g.moveTo(x, (h - size) / 2)
+    g.lineTo(x, (h + size) / 2)
+  }
+  g.stroke()
+}
+
+export function paint(canvas, small, phase, energy, measuredW, measuredH, speaking, muted) {
   const w = measuredW || canvas.clientWidth,
     h = measuredH || canvas.clientHeight
   if (!w || !h) return
@@ -109,10 +129,15 @@ export function paint(canvas, small, phase, energy, measuredW, measuredH) {
     canvas.height = height
   }
   const g = canvas.getContext('2d')
-  const cached = getCache(canvas, g, w, h, d, small)
   g.setTransform(d, 0, 0, d, 0, 0)
   g.clearRect(0, 0, w, h)
   g.save()
+  if (small) {
+    paintVoiceBars(g, w, h, phase, energy, speaking, muted)
+    g.restore()
+    return
+  }
+  const cached = getCache(canvas, g, w, h, d, small)
   g.globalCompositeOperation = 'source-over'
   g.scale(w, h)
   g.fillStyle = cached.glow
@@ -140,16 +165,18 @@ export function soundField(canvas, small, read) {
   function frame(time) {
     queued = 0
     if (document.hidden || !cw || !ch) return
-    const { active, level } = read()
-    if (active && !motion.matches) {
+    const { active, level, text, muted } = read()
+    const bars = small || canvas.closest('#session')?.dataset.view === 'voice'
+    if (active && !muted && !motion.matches) {
       schedule()
       if (time - last < 40) return
       last = time
-      power = power * 0.69 + Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0)) * 0.31
-      paint(canvas, small, time * 0.0022, power, cw, ch)
+      const input = Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0))
+      power = mix(power, input, input > power ? 0.58 : 0.26)
+      paint(canvas, bars, time * 0.0022, power, cw, ch, text === 'Speaking', muted)
     } else {
       power = 0
-      paint(canvas, small, 0, 0, cw, ch)
+      paint(canvas, bars, 0, 0, cw, ch, text === 'Speaking', muted)
     }
   }
   new ResizeObserver((entries) => {

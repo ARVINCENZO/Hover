@@ -21,6 +21,11 @@ export class Player {
     this.energy = 0
     this.played = 0
     this.ctx = ctx
+    this.meter = ctx.createAnalyser?.()
+    if (this.meter) {
+      this.meter.fftSize = 256
+      this.meterSamples = new Float32Array(this.meter.fftSize)
+    }
     this.playing = new Set()
     this.until = 0
   }
@@ -61,6 +66,7 @@ export class Player {
     const node = this.ctx.createBufferSource()
     node.buffer = buf
     node.connect(this.ctx.destination)
+    if (this.meter) node.connect(this.meter)
     if (this.reference) node.connect(this.reference, 0, 1)
     this.playing.add(node)
     const start = first ? now + LEAD : Math.max(this.until, now)
@@ -82,6 +88,13 @@ export class Player {
     }
     node.start(start)
     this.until = start + buf.duration
+  }
+  sampleLevel() {
+    if (!this.meter || !this.playing.size) return 0
+    this.meter.getFloatTimeDomainData(this.meterSamples)
+    let sum = 0
+    for (const sample of this.meterSamples) sum += sample * sample
+    return Math.min(1, Math.sqrt(sum / this.meterSamples.length) * 7)
   }
   afterPlayback(done) {
     if (!this.playing.size && !this.buffered.length) done()

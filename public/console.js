@@ -118,17 +118,24 @@ export function consoleUI(ctx) {
     }
     return whenFmt.format(new Date(t))
   }
+  const onConversation = () => active === 'session' || active === 'voice'
   function tab(name, goal = '', panel, proposal) {
     if (!(name in tabs)) return
     if (name !== active) $('#notice').hidden = true
     if (name !== 'connections') config.stopPreview()
     active = name
+    const session = $('#session')
+    session.dataset.view = name
+    session.setAttribute('aria-label', name === 'voice' ? 'Voice conversation' : 'Current session')
     all('.page').forEach((x) => {
-      x.hidden = x.id !== name
+      x.hidden = x.id !== (name === 'voice' ? 'session' : name)
     })
     all('nav button[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name))
     $('#scroll').scrollTop = 0
-    if (name === 'session' && speechDirty && log === 'speech') showSpeech()
+    if (name === 'voice') {
+      chooseLog('speech')
+      showSpeech()
+    } else if (name === 'session' && speechDirty && log === 'speech') showSpeech()
     if (name === 'connections') {
       config.panel(panel || undefined)
       config.probe().catch((e) => notify(e, true))
@@ -209,7 +216,7 @@ export function consoleUI(ctx) {
     all('[data-entry]').forEach((b) => b.classList.toggle('selected', entries[Number(b.dataset.entry)] === r))
   }
   function activity() {
-    const empty = !inCall && !entries.length && !transcript.length && !turns.length
+    const empty = active !== 'voice' && !inCall && !entries.length && !transcript.length && !turns.length
     $('.timeline').hidden = empty
     $('.starters').hidden = !empty
     if (empty) chooseLog('actions')
@@ -244,7 +251,7 @@ export function consoleUI(ctx) {
     if (el.textContent !== value) el.textContent = value
   }
   function showSpeechDeferred() {
-    if (document.hidden || active !== 'session' || log !== 'speech') {
+    if (document.hidden || !onConversation() || log !== 'speech') {
       speechDirty = true
       return
     }
@@ -255,12 +262,12 @@ export function consoleUI(ctx) {
     })
   }
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && speechDirty && active === 'session' && log === 'speech') showSpeech()
+    if (!document.hidden && speechDirty && onConversation() && log === 'speech') showSpeech()
   })
   function showSpeech() {
     activity()
     showCount()
-    if (document.hidden || active !== 'session' || log !== 'speech') {
+    if (document.hidden || !onConversation() || log !== 'speech') {
       speechDirty = true
       return
     }
