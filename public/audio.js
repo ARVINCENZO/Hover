@@ -297,7 +297,7 @@ export class Conversation {
     if (!this.open) return { input: 0, output: 0 }
     if (this.duplex) return this.duplex.meterLevels()
     return {
-      input: this.muted ? 0 : this.level,
+      input: this.muted || this.workflowReceipt ? 0 : this.level,
       output: this.player ? this.player.sampleLevel() : this.outputLevel || 0,
     }
   }

@@ -215,7 +215,10 @@ function session() {
         ${voiceMenu}<span class="billing" hidden>Billed even on mute</span></div></div>
   </div>
   <aside class="voice-tools" aria-labelledby="voice-tools-title">
-    <header><h2 id="voice-tools-title">Tool calls</h2><button type="button" class="soft" data-tab="session">Back to Session</button></header>
+    <header><h2 id="voice-tools-title">Tool calls</h2><div class="button-row">
+      <button type="button" class="soft" data-action="minimize-voice">Minimize</button>
+      <button type="button" class="soft" data-tab="session">Back to Session</button>
+    </div></header>
     <div id="voice-tool-list" role="log" aria-label="Voice tool calls"></div>
   </aside>
   <div class="session-chat">${chatToolbar}${chatModel}</div>

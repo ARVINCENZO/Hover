@@ -157,6 +157,7 @@ struct Desktop {
     place: Mutex<WidgetPlace>,
     rt: Arc<Runtime>,
     voice: Voice,
+    voice_workspace_widget: Mutex<Option<bool>>,
     connections: Connections,
     link: tokio::sync::Mutex<Option<bridge::Server>>,
     receipts: Mutex<HashMap<String, (String, oneshot::Sender<bool>)>>,
@@ -165,6 +166,18 @@ struct Desktop {
     fish_voice_change: tokio::sync::Mutex<()>,
 }
 fn show(app: &AppHandle, name: &str, focus: bool) {
+    if name == "widget"
+        && !focus
+        && app.try_state::<Desktop>().is_some_and(|state| {
+            let voice_workspace = state.voice_workspace_widget.lock().unwrap().is_some();
+            voice_workspace
+                && app
+                    .get_webview_window("console")
+                    .is_some_and(|win| win.is_visible().unwrap_or(false))
+        })
+    {
+        return;
+    }
     if let Some(w) = app.get_webview_window(name) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -1137,9 +1150,35 @@ impl Desktop {
                 send(app, "widget", "voice", &json!({"type":"requested_stop"}));
             }
             "voice_workspace" if label == "console" => {
+                let active = data["active"] == true;
                 app.get_webview_window("console")
                     .context("The Hover console is unavailable")?
-                    .set_simple_fullscreen(data["active"] == true)?;
+                    .set_simple_fullscreen(active)?;
+                if active {
+                    if let Some(widget) = app.get_webview_window("widget") {
+                        let was_visible = widget.is_visible().unwrap_or(false);
+                        self.voice_workspace_widget
+                            .lock()
+                            .unwrap()
+                            .get_or_insert(was_visible);
+                        // The hidden webview still owns the audio transport.
+                        // The normal hide helper would end its call.
+                        widget.hide()?;
+                        dock_control(false);
+                    }
+                } else {
+                    let was_visible = self.voice_workspace_widget.lock().unwrap().take();
+                    if was_visible == Some(true) {
+                        show(app, "widget", false);
+                    }
+                }
+            }
+            "voice_minimize" if label == "console" => {
+                let console = app
+                    .get_webview_window("console")
+                    .context("The Hover console is unavailable")?;
+                console.set_simple_fullscreen(false)?;
+                console.minimize()?;
             }
             "voice_meter" if label == "widget" => {
                 if self.voice.current(arg(&data, "id")?)
@@ -1655,6 +1694,7 @@ fn startup(app: &AppHandle) -> Result<()> {
         shortcut: Mutex::new(hotkey),
         setup: Default::default(),
         fish_voice_change: Default::default(),
+        voice_workspace_widget: Default::default(),
     });
     // Apply the interactive default before any webview reads its first snapshot.
     if std::env::var_os("REFLEXDESK_START_DRY_RUN").is_none() {
@@ -1908,7 +1948,16 @@ pub fn run() {
         .expect("Failed to start desktop");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen { .. } => toggle_tile(app),
+        tauri::RunEvent::Reopen { .. } => {
+            if app
+                .try_state::<Desktop>()
+                .is_some_and(|state| state.voice_workspace_widget.lock().unwrap().is_some())
+            {
+                show(app, "console", true);
+            } else {
+                toggle_tile(app);
+            }
+        }
         tauri::RunEvent::Exit => {
             if let Some(s) = app.try_state::<Desktop>() {
                 s.rt.lock.stop();

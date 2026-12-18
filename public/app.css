@@ -4537,11 +4537,12 @@ body.live[data-status='idle'] .compact .widget-strip .mute .ico {
 body[data-console-page='voice'] .desktop { grid-template-columns: minmax(0, 1fr); }
 body[data-console-page='voice'] .desktop > nav { display: none; }
 #session[data-view='voice'] {
-  --edge: clamp(20px, 4vw, 64px);
-  max-width: 1600px;
+  --edge: clamp(20px, 3vw, 56px);
+  max-width: none;
+  width: 100%;
   display: grid;
   align-items: start;
-  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(0, 1.28fr) minmax(280px, 1fr);
   grid-template-areas: 'meters tools' 'transcript tools';
   grid-template-rows: auto 1fr;
   gap: 22px clamp(24px, 4vw, 72px);
@@ -4551,6 +4552,8 @@ body[data-console-page='voice'] .desktop > nav { display: none; }
   grid-area: meters;
   height: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
   gap: 16px;
   padding: 0;
   width: 100%;
@@ -4568,9 +4571,9 @@ body[data-console-page='voice'] .desktop > nav { display: none; }
 }
 #session[data-view='voice'] .sound {
   position: static;
+  display: grid;
   width: 100%;
-  flex-direction: column;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
 }
 #session[data-view='voice'] .voice-waves {
@@ -4591,8 +4594,12 @@ body[data-console-page='voice'] .desktop > nav { display: none; }
   border-color: #bcb0ed70;
   color: #604ab0;
 }
-.voice-channel canvas { display: block; width: 100%; height: clamp(38px, 7vh, 80px); }
-#session[data-view='voice'] .voice-switch { position: static; transform: none; }
+.voice-channel canvas { display: block; width: 100%; height: clamp(72px, 11vh, 128px); }
+#session[data-view='voice'] .voice-switch {
+  position: static;
+  transform: none;
+  justify-self: start;
+}
 #session[data-view='voice'] .desk-grid { grid-area: transcript; }
 #session[data-view='voice'] .voice-tools {
   display: block;
@@ -4620,6 +4627,7 @@ body[data-console-page='voice'] .desktop > nav { display: none; }
 .voice-tool[data-tone='working'] > div span { color: #135f99; }
 .voice-tool[data-tone='success'] > div span { color: #21705f; }
 .voice-tool[data-tone='stopped'] > div span { color: #96382c; }
+.voice-tool button { margin-top: 8px; }
 .voice-tool p { color: var(--muted); font-size: 13px; margin-top: 4px; }
 @media (max-width: 670px) {
   #session[data-view='voice'] {

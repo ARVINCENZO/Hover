@@ -1627,6 +1627,7 @@ async function init() {
         if (voice?.open) await voice.end()
         await send('hide')
       })
+    if (action === 'minimize-voice' && main) protect(null, () => send('voice_minimize'))
     if (action === 'mic') protect(null, toggleVoice)
     if (action === 'mute') protect(null, () => (floating ? voice.toggleMute() : send('voice_mute')))
     if (action === 'choose-voice')
@@ -1666,6 +1667,11 @@ async function init() {
     }
     if (e.key === 'Escape' && !e.isComposing) {
       if ($('dialog[open]')) return
+      if (main && state?.state === 'idle' && $('#session').dataset.view === 'voice') {
+        e.preventDefault()
+        ui.tab('session')
+        return
+      }
       if (floating && state?.state === 'idle' && !voice?.open) {
         e.preventDefault()
         if (['controls', 'setup', 'expanded'].includes(widgetView)) compose()

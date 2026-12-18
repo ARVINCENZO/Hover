@@ -308,10 +308,11 @@ export function consoleUI(ctx) {
     if (active !== 'voice') return
     const rows = Array.from(voiceTools.values()).reverse()
     $('#voice-tool-list').innerHTML = rows.length
-      ? rows.map(({ title, status, detail, tone }) =>
+      ? rows.map(({ title, status, detail, tone, panel }) =>
           `<article class="voice-tool" data-tone="${tone}">
             <div><b>${safe(title)}</b><span>${safe(status)}</span></div>
             ${detail ? `<p>${safe(detail)}</p>` : ''}
+            ${panel ? `<button class="soft" type="button" data-tab="${panel}">Open ${panel === 'research' ? 'Research' : 'Studio'}</button>` : ''}
           </article>`).join('')
       : '<p class="hint">Tool calls will appear here during the conversation.</p>'
   }
@@ -323,7 +324,10 @@ export function consoleUI(ctx) {
       : event.type === 'tool_cancelled' ? 'Cancelled'
       : event.ok !== true ? 'Stopped'
       : line?.tone === 'success' ? 'Done' : 'Returned'
-    voiceTools.set(key, { title, status, detail: line?.text, tone: line?.tone || 'working' })
+    const panel = event.ok === true
+      ? { research: 'research', studio: 'studio' }[event.receipt]
+      : undefined
+    voiceTools.set(key, { title, status, detail: line?.text, tone: line?.tone || 'working', panel })
     if (voiceTools.size > 30) voiceTools.delete(voiceTools.keys().next().value)
     showVoiceTools()
   }
@@ -430,7 +434,10 @@ export function consoleUI(ctx) {
       .join('')
     box.hidden = !e.steps.length
   }
-  const results = tables(ctx, tab)
+  const presentResult = (name) => {
+    if (active !== 'voice') tab(name)
+  }
+  const results = tables(ctx, presentResult)
   function renderWorkflows() {
     if (!savedWorkflows) return
     const query = $('#find-note').value.trim().toLowerCase()
@@ -677,6 +684,8 @@ export function consoleUI(ctx) {
         stopReplay()
         entries = []
         transcript = []
+        voiceTools.clear()
+        showVoiceTools()
         toolCount = 0
         showList()
         showSpeech()
@@ -721,7 +730,7 @@ export function consoleUI(ctx) {
         tab(c.tab)
         acked = active === c.tab
       } else {
-        tab('studio')
+        presentResult('studio')
         acked = (await editor.control(c)) === true
       }
     } finally {
@@ -746,7 +755,7 @@ export function consoleUI(ctx) {
     dataset: results.receive,
     researchSummary: results.summarize,
     startImage(payload) {
-      tab('studio')
+      presentResult('studio')
       editor.startTask(payload)
     },
     settle(id) {
