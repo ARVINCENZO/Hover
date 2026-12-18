@@ -1151,9 +1151,6 @@ impl Desktop {
             }
             "voice_workspace" if label == "console" => {
                 let active = data["active"] == true;
-                app.get_webview_window("console")
-                    .context("The Hover console is unavailable")?
-                    .set_simple_fullscreen(active)?;
                 if active {
                     if let Some(widget) = app.get_webview_window("widget") {
                         let was_visible = widget.is_visible().unwrap_or(false);
@@ -1177,7 +1174,6 @@ impl Desktop {
                 let console = app
                     .get_webview_window("console")
                     .context("The Hover console is unavailable")?;
-                console.set_simple_fullscreen(false)?;
                 console.minimize()?;
             }
             "voice_meter" if label == "widget" => {
