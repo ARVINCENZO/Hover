@@ -130,7 +130,15 @@ pub(crate) enum Command<'a> {
 
 pub(crate) fn command(goal: &str) -> Option<Command<'_>> {
     let goal = goal.trim();
-    for prefix in ["can you ", "could you ", "please "] {
+    for prefix in [
+        "okay,",
+        "okay ",
+        "ok,",
+        "ok ",
+        "can you ",
+        "could you ",
+        "please ",
+    ] {
         if goal
             .get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
@@ -139,6 +147,19 @@ pub(crate) fn command(goal: &str) -> Option<Command<'_>> {
         }
     }
     command_text(goal)
+}
+
+#[cfg(test)]
+#[test]
+fn a_spoken_leadin_preserves_the_workflow_name() {
+    assert_eq!(
+        command("Okay, save this workflow as TechCrunch Top Headlines."),
+        Some(Command::Save(Some("TechCrunch Top Headlines")))
+    );
+    assert_eq!(
+        command("OK, please save this workflow."),
+        Some(Command::Save(None))
+    );
 }
 
 fn command_text(goal: &str) -> Option<Command<'_>> {

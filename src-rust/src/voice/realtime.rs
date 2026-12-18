@@ -10,6 +10,14 @@ const URL: &str = "wss://api.fish.audio/v1/realtime?model=realtime-1-mini";
 const DEFAULT_VOICE: &str = "2321552f1b0d4120b89e59a108bfa9d7";
 const WORKFLOW_SAVED: &str = "Workflow saved.";
 
+fn selected_voice<'a>(selection: &'a str, account_voice: &'a str) -> &'a str {
+    match (selection, account_voice) {
+        ("", "") => DEFAULT_VOICE,
+        ("", account_voice) => account_voice,
+        (selection, _) => selection,
+    }
+}
+
 pub(super) struct VoiceUpdate {
     voice: String,
     answer: tokio::sync::oneshot::Sender<Result<()>>,
@@ -27,10 +35,9 @@ async fn receipt_audio(
     voice: &str,
     text: &str,
 ) -> Result<String> {
-    let mut body = json!({"text":text,"format":"pcm","sample_rate":24000,"latency":"low"});
-    if !voice.is_empty() {
-        body["reference_id"] = json!(voice);
-    }
+    let body = json!({
+        "text":text,"format":"pcm","sample_rate":24000,"latency":"low","reference_id":voice
+    });
     let mut response = http
         .post("https://api.fish.audio/v1/tts")
         .bearer_auth(keys.need("fish")?)
@@ -395,6 +402,7 @@ struct Captions {
     spoken_image_ratio: Option<&'static str>,
     workflow_input: Option<(String, String)>,
     workflow_saved: bool,
+    workflow_save_handled: bool,
     receipt_sent: bool,
     workflow_turn: CancellationToken,
 }
@@ -418,7 +426,7 @@ impl Captions {
         if calls.is_empty() {
             return Ok(());
         }
-        if self.voice_change.is_some() || self.local_task.is_some() {
+        if self.voice_change.is_some() || self.local_task.is_some() || self.workflow_save_handled {
             // A provider can already have committed a tool while ASR was still
             // running. Close out its tool IDs without touching desktop state.
             let sender = owner
@@ -571,6 +579,7 @@ impl Captions {
                 self.stopped_response = false;
                 self.workflow_input = None;
                 self.workflow_saved = false;
+                self.workflow_save_handled = false;
                 self.receipt_sent = false;
                 self.workflow_turn.cancel();
                 self.workflow_turn = CancellationToken::new();
@@ -611,7 +620,19 @@ impl Captions {
                             )?);
                         }
                     }
-                    if self.voice_change.is_some() || self.local_task.is_some() {
+                    if let Some((_, request)) = self
+                        .workflow_input
+                        .take()
+                        .filter(|(matched, _)| matched == item && !failed && text.len() <= 4096)
+                    {
+                        self.workflow_save_handled =
+                            owner.save_transcribed_workflow(rt, id, &request, text);
+                        self.workflow_saved |= self.workflow_save_handled;
+                    }
+                    if self.voice_change.is_some()
+                        || self.local_task.is_some()
+                        || self.workflow_save_handled
+                    {
                         send(json!({"type":"interrupt"}));
                         send(json!({"type":"mode","mode":"thinking"}));
                         cancel_filler = true;
@@ -628,23 +649,12 @@ impl Captions {
                     },
                     true,
                 );
-                if self
-                    .workflow_input
-                    .as_ref()
-                    .is_some_and(|(matched, _)| matched == item)
-                {
-                    if let Some((_, request)) =
-                        self.workflow_input.take().filter(|_| text.len() <= 4096)
-                    {
-                        self.workflow_saved |=
-                            owner.save_transcribed_workflow(rt, id, &request, text);
-                    }
-                }
             }
             "response.output_audio_transcript.delta"
                 if !self.receipt_sent
                     && self.voice_change.is_none()
-                    && self.local_task.is_none() =>
+                    && self.local_task.is_none()
+                    && !self.workflow_save_handled =>
             {
                 if item != self.item {
                     self.text.clear();
@@ -659,7 +669,8 @@ impl Captions {
             "response.output_audio_transcript.done"
                 if !self.receipt_sent
                     && self.voice_change.is_none()
-                    && self.local_task.is_none() =>
+                    && self.local_task.is_none()
+                    && !self.workflow_save_handled =>
             {
                 let text = frame["transcript"].as_str().unwrap_or(&self.text);
                 caption("agent", text, true);
@@ -668,7 +679,8 @@ impl Captions {
             "response.output_audio.delta"
                 if !self.receipt_sent
                     && self.voice_change.is_none()
-                    && self.local_task.is_none() =>
+                    && self.local_task.is_none()
+                    && !self.workflow_save_handled =>
             {
                 send(json!({"type":"audio","data":speech_packet(frame)?}));
             }
@@ -698,7 +710,11 @@ impl Captions {
                 });
                 self.dispatched.clear();
                 if calls.is_empty() {
-                    if !had_dispatched && self.local_task.is_none() && self.voice_change.is_none() {
+                    if !had_dispatched
+                        && self.local_task.is_none()
+                        && self.voice_change.is_none()
+                        && !self.workflow_save_handled
+                    {
                         send(json!({"type":"turn"}));
                     }
                 } else {
@@ -810,12 +826,7 @@ impl Voice {
 
     #[cfg(feature = "desktop")]
     pub(crate) async fn update_fish_voice(&self, id: &str, voice: &str, keys: &Keys) -> Result<()> {
-        let voice = if voice.is_empty() { &keys.voice } else { voice };
-        let voice = if voice.is_empty() {
-            DEFAULT_VOICE
-        } else {
-            voice
-        };
+        let voice = selected_voice(voice, &keys.voice);
         ensure!(
             crate::fish::voice_model_id(voice),
             "Check the Fish Audio voice ID in Connections"
@@ -849,11 +860,7 @@ impl Voice {
     ) -> Result<Value> {
         let prefs = rt.preferences();
         let keys = rt.secrets();
-        let mut voice = if prefs.fish_voice.is_empty() {
-            keys.voice.clone()
-        } else {
-            prefs.fish_voice.clone()
-        };
+        let mut voice = selected_voice(&prefs.fish_voice, &keys.voice).to_ascii_lowercase();
         let ws = timeout(Duration::from_secs(14), handshake(&keys, &voice))
             .await
             .context("Fish Realtime setup timed out")??;
@@ -1000,7 +1007,7 @@ impl Voice {
                             let audio = tokio::select! { biased;
                                 _ = life.cancelled() => return,
                                 _ = turn.cancelled() => return,
-                                result = timeout(Duration::from_millis(if text == WORKFLOW_SAVED { 2200 } else { 6500 }), receipt_audio(&rt.http, &keys, &voice, &text)) =>
+                                result = timeout(Duration::from_millis(6500), receipt_audio(&rt.http, &keys, &voice, &text)) =>
                                     result.ok().and_then(Result::ok)
                             };
                             if !life.is_cancelled() && !turn.is_cancelled() {
@@ -1175,6 +1182,15 @@ mod tests {
             outbound(&local_update).unwrap()[1]["type"],
             "response.create"
         );
+    }
+
+    #[test]
+    fn a_call_and_its_receipts_use_the_same_selected_voice() {
+        assert_eq!(selected_voice("", ""), DEFAULT_VOICE);
+        assert_eq!(selected_voice("", "account"), "account");
+        assert_eq!(selected_voice("clone", "account"), "clone");
+        let config = configuration(selected_voice("", "")).unwrap();
+        assert_eq!(config["session"]["audio"]["output"]["voice"], DEFAULT_VOICE);
     }
 
     #[test]

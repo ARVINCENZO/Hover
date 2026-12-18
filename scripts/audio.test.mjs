@@ -32,6 +32,29 @@ test('A spoken workflow receipt keeps the playback handoff until the last sample
   assert.deepEqual(modes, ['Speaking', 'Listening'])
 })
 
+test('A missing Fish audio clip does not change to the system voice', (t) => {
+  const synthesis = Object.getOwnPropertyDescriptor(globalThis, 'speechSynthesis')
+  const utterance = Object.getOwnPropertyDescriptor(globalThis, 'SpeechSynthesisUtterance')
+  t.after(() => {
+    if (synthesis) Object.defineProperty(globalThis, 'speechSynthesis', synthesis)
+    else delete globalThis.speechSynthesis
+    if (utterance) Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', utterance)
+    else delete globalThis.SpeechSynthesisUtterance
+  })
+  Object.defineProperty(globalThis, 'speechSynthesis', {
+    configurable: true, value: { speak: () => assert.fail('The system voice must stay silent') },
+  })
+  Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: class {} })
+  const modes = []
+  const call = new Conversation(() => {}, (mode) => modes.push(mode))
+  call.open = true
+  call.id = 'active'
+  call.player = { push: () => assert.fail('No Fish audio was returned') }
+  call.receive({ id: 'active', type: 'task_receipt', text: 'Your image is ready in Studio.' })
+  assert(!call.workflowReceipt)
+  assert.deepEqual(modes, ['Listening'])
+})
+
 test('A complete Firecrawl summary can play beyond the live stream buffer limit', () => {
   const call = new Conversation(() => {}, () => {})
   call.open = true

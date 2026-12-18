@@ -354,31 +354,23 @@ export class Conversation {
         break
     }
   }
-  playWorkflowReceipt({ data, text }) {
+  playWorkflowReceipt({ data }) {
     if (this.workflowReceipt) return
+    if (!data || !this.player) {
+      if (!this.muted) this.update('Listening')
+      return
+    }
     const receipt = (this.workflowReceipt = {})
-    const finish = () => {
+    if (!this.muted) this.update('Speaking')
+    this.player.push(data, true)
+    this.player.afterPlayback(() => {
       if (this.workflowReceipt !== receipt) return
-      clearTimeout(receipt.timer)
       this.workflowReceipt = null
       if (this.open && !this.muted) this.update('Listening')
-    }
-    if (!this.muted) this.update('Speaking')
-    if (data && this.player) {
-      this.player.push(data, true)
-      this.player.afterPlayback(finish)
-    } else if (globalThis.speechSynthesis && globalThis.SpeechSynthesisUtterance) {
-      receipt.utterance = new SpeechSynthesisUtterance(text)
-      receipt.utterance.onend = receipt.utterance.onerror = finish
-      receipt.timer = setTimeout(finish, 15000)
-      speechSynthesis.speak(receipt.utterance)
-    } else finish()
+    })
   }
   cancelWorkflowReceipt() {
-    const receipt = this.workflowReceipt
     this.workflowReceipt = null
-    if (receipt?.timer) clearTimeout(receipt.timer)
-    if (receipt?.utterance) speechSynthesis.cancel()
   }
   interrupt() {
     if (this.workflowReceipt) {

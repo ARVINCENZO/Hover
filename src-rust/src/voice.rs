@@ -1381,7 +1381,7 @@ mod tests {
                 &rt,
                 &next,
                 &request_id,
-                "Save this as a workflow called Open a feed post.",
+                "Okay, save this as a workflow called Open a feed post.",
             );
             let saved = rt.store.workflows().unwrap();
             assert_eq!(saved[0].name, "Open a feed post");
