@@ -139,7 +139,8 @@ export class Conversation {
         await session.setMicMuted(this.muted)
         if (epoch !== this.epoch) return
         this.meter = setInterval(() => {
-          this.level = Math.min(1, Math.max(session.getOutputVolume(), session.getInputVolume()) * 4)
+          this.level = Math.min(1, session.getInputVolume() * 4)
+          this.outputLevel = Math.min(1, session.getOutputVolume() * 4)
         }, 48)
       } else if (prefs.voice === 'duplex') {
         const [{ DuplexPeer }, info] = await Promise.all([import('./duplex.js'), joining])
@@ -292,10 +293,13 @@ export class Conversation {
     this.media = output.stream
     return this.media
   }
-  visualLevel() {
-    if (this.muted) return 0
-    if (this.player?.active()) return this.player.sampleLevel()
-    return this.level
+  visualLevels() {
+    if (!this.open) return { input: 0, output: 0 }
+    if (this.duplex) return this.duplex.meterLevels()
+    return {
+      input: this.muted ? 0 : this.level,
+      output: this.player ? this.player.sampleLevel() : this.outputLevel || 0,
+    }
   }
   receive(e) {
     if (!this.open || (e.id && e.id !== this.id)) return

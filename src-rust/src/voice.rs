@@ -197,6 +197,7 @@ impl Drop for Opening<'_> {
 }
 const STOP: &str = "pause_or_stop_agent";
 struct Permit {
+    call_id: String,
     native: bool,
     cancel: CancellationToken,
     chat: Arc<Mutex<Chat>>,
@@ -522,6 +523,7 @@ impl Voice {
                 token.cancel();
             }
             return Ok(Permit {
+                call_id: call_id.to_owned(),
                 native,
                 cancel: call.life.child_token(),
                 chat: call.chat.clone(),
@@ -537,6 +539,7 @@ impl Voice {
         let cancel = call.life.child_token();
         call.seen.insert(call_id.to_string(), cancel.clone());
         Ok(Permit {
+            call_id: call_id.to_owned(),
             native,
             cancel,
             chat: call.chat.clone(),
@@ -585,7 +588,7 @@ impl Voice {
         {
             rt.event(
                 "voice",
-                json!({"id":id,"type":"tool","name":name,"ok":false,"receipt":"stopped"}),
+                json!({"id":id,"type":"tool","callId":permit.call_id,"name":name,"ok":false,"receipt":"stopped"}),
             );
             bail!("Tool not available for this call")
         }
@@ -602,6 +605,10 @@ impl Voice {
             return Ok(json!({"message":"Hover handles its own voice setting on this call."}));
         }
         let _session = rt.session()?;
+        rt.event(
+            "voice",
+            json!({"id":id,"type":"tool_started","callId":permit.call_id,"name":name}),
+        );
         let task = async {
             if native_tools && name == "generate_image" {
                 let prompt = args["prompt"].as_str().context("Missing image prompt")?;
@@ -646,14 +653,14 @@ impl Voice {
         // Fish has a 90-second client tool deadline. Revoke pending input first.
         let result = tokio::select! {biased;
             _=permit.cancel.cancelled()=>{
-                rt.event("voice",json!({"id":id,"type":"tool_cancelled","name":name}));
+                rt.event("voice",json!({"id":id,"type":"tool_cancelled","callId":permit.call_id,"name":name}));
                 bail!("Voice tool cancelled")
             },
             response=timeout(Duration::from_secs(85),rt.interruptible(task))=>response.context("Voice tool timed out").and_then(|v|v)
         };
         rt.event(
             "voice",
-            json!({"id":id,"type":"tool","name":name,"ok":result.is_ok(),"receipt":receipt(name, &result)}),
+            json!({"id":id,"type":"tool","callId":permit.call_id,"name":name,"ok":result.is_ok(),"receipt":receipt(name, &result)}),
         );
         result
     }

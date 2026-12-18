@@ -35,6 +35,8 @@ const accessMessages = {
   tool_input: 'The tool needs corrected arguments.',
 }
 
+export const voiceToolName = (name) => Object.hasOwn(names, name) ? names[name] : 'Tool'
+
 export function voiceLine(event) {
   if (event.type === 'text' && typeof event.text === 'string' && event.text) {
     const segment =
@@ -48,7 +50,7 @@ export function voiceLine(event) {
   }
   if (!['tool', 'tool_cancelled'].includes(event.type)) return null
   const item = { role: 'tool', final: true }
-  const label = Object.hasOwn(names, event.name) ? names[event.name] : 'Tool'
+  const label = voiceToolName(event.name)
   if (event.type === 'tool_cancelled' || event.ok !== true) {
     const cancelled = event.type === 'tool_cancelled'
     const access =

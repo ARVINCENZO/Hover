@@ -36,6 +36,16 @@ const presetField = (service) =>
 
 export function voiceControls({ floating, send, read, state, save, config, notify, navigate }) {
   const redraw = soundField($('.wave'), floating, read)
+  const redrawChannels = floating ? [] : [
+    soundField($('.input-wave'), true, () => {
+      const { active, input, muted } = read()
+      return { active, level: input, muted }
+    }),
+    soundField($('.output-wave'), true, () => {
+      const { active, output } = read()
+      return { active, level: output, text: 'Speaking' }
+    }),
+  ]
   const chooser = $('#voice-chooser')
   const menu = $('.voice-menu')
   const clock = $('.call-time')
@@ -210,14 +220,15 @@ export function voiceControls({ floating, send, read, state, save, config, notif
       tick = setInterval(duration, 1000)
       if (floating)
         monitor = setInterval(() => {
-          const { id, level, text, muted } = read()
+          const { id, input, output, text, muted } = read()
           if (!id) return
-          const clamped = Math.round(Math.min(1, level) * 100) / 100
-          const key = `${id}|${clamped}|${text}|${muted}`
+          const mic = Math.round(Math.min(1, input) * 100) / 100
+          const reply = Math.round(Math.min(1, output) * 100) / 100
+          const key = `${id}|${mic}|${reply}|${text}|${muted}`
           if (key === lastMeterKey) return
           lastMeterKey = key
-          send('voice_meter', { id, value: clamped, status: text, muted }).catch(() => {})
-        }, 130)
+          send('voice_meter', { id, input: mic, output: reply, status: text, muted }).catch(() => {})
+        }, 65)
     } else if (!active && tick) {
       clearInterval(monitor)
       clearInterval(tick)
@@ -273,6 +284,7 @@ export function voiceControls({ floating, send, read, state, save, config, notif
       }
     }
     redraw()
+    for (const updateChannel of redrawChannels) updateChannel()
   }
   async function choose() {
     const active = read().active

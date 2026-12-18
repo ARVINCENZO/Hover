@@ -1136,6 +1136,11 @@ impl Desktop {
             "voice_interrupt" if label == "console" => {
                 send(app, "widget", "voice", &json!({"type":"requested_stop"}));
             }
+            "voice_workspace" if label == "console" => {
+                app.get_webview_window("console")
+                    .context("The Hover console is unavailable")?
+                    .set_simple_fullscreen(data["active"] == true)?;
+            }
             "voice_meter" if label == "widget" => {
                 if self.voice.current(arg(&data, "id")?)
                     && app
@@ -1146,7 +1151,7 @@ impl Desktop {
                         app,
                         "console",
                         "voice_meter",
-                        &json!({"id":data["id"],"value":data["value"].as_f64().unwrap_or(0.0).clamp(0.,1.),"status":crate::model::short(data["status"].as_str().unwrap_or(""),48),"muted":data["muted"]==true}),
+                        &json!({"id":data["id"],"input":data["input"].as_f64().unwrap_or(0.0).clamp(0.,1.),"output":data["output"].as_f64().unwrap_or(0.0).clamp(0.,1.),"status":crate::model::short(data["status"].as_str().unwrap_or(""),48),"muted":data["muted"]==true}),
                     );
                 }
             }

@@ -288,11 +288,17 @@ export class DuplexPeer {
     this.speaking = false
     this.speakingUntil = 0
   }
-  sampleLevels(now = performance.now()) {
-    if (this.ending || this.reconnecting) return 0
+  meterLevels() {
+    if (this.ending || this.reconnecting) return { input: 0, output: 0 }
     const player = this.direct?.player
-    const output = this.leg?.output?.level() ?? (player?.active() ? player.energy : 0)
-    if (this.muted) return output
+    return {
+      input: this.muted ? 0 : this.input?.level() ?? 0,
+      output: this.leg?.output?.level() ?? (player?.active() ? player.energy : 0),
+    }
+  }
+  sampleLevels(now = performance.now()) {
+    const { input, output } = this.meterLevels()
+    if (this.ending || this.reconnecting || this.muted) return output
     // Use separate attack and release thresholds and bridge short pauses.
     // The input animates the meter, but cannot light up the reply indicator.
     if (output >= (this.speaking ? 0.009 : 0.018)) this.speakingUntil = now + 260
@@ -301,7 +307,7 @@ export class DuplexPeer {
       this.speaking = audible
       this.receive({ type: 'mode', mode: audible ? 'speaking' : 'listening' })
     }
-    return Math.max(this.input?.level() ?? 0, output)
+    return Math.max(input, output)
   }
   async resume(leg) {
     if (this.ending || this.leg !== leg || this.reconnecting) return

@@ -1,4 +1,4 @@
-import { voiceLine, reviseSpeech, finishSpeech } from './voice-receipts.js'
+import { voiceLine, voiceToolName, reviseSpeech, finishSpeech } from './voice-receipts.js'
 import { tables } from './research.js'
 import {
   $,
@@ -100,7 +100,8 @@ export function consoleUI(ctx) {
     workspaceRequest = 0,
     mail = [],
     replyTo = null,
-    active = 'session'
+    active = 'session',
+    voiceTools = new Map()
   const ask = ctx.ask
   const formatWhen = (t) => {
     const zone = current()?.prefs?.timezone || 'local'
@@ -122,6 +123,9 @@ export function consoleUI(ctx) {
   function tab(name, goal = '', panel, proposal) {
     if (!(name in tabs)) return
     if (name !== active) $('#notice').hidden = true
+    if ((active === 'voice') !== (name === 'voice'))
+      void send('voice_workspace', { active: name === 'voice' }).catch((error) => notify(error, true))
+    document.body.dataset.consolePage = name
     if (name !== 'connections') config.stopPreview()
     active = name
     const session = $('#session')
@@ -133,6 +137,7 @@ export function consoleUI(ctx) {
     all('nav button[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name))
     $('#scroll').scrollTop = 0
     if (name === 'voice') {
+      showVoiceTools()
       chooseLog('speech')
       showSpeech()
     } else if (name === 'session' && speechDirty && log === 'speech') showSpeech()
@@ -299,7 +304,31 @@ export function consoleUI(ctx) {
             : 'Start a call to see the transcript in this window.',
         )
   }
+  function showVoiceTools() {
+    if (active !== 'voice') return
+    const rows = Array.from(voiceTools.values()).reverse()
+    $('#voice-tool-list').innerHTML = rows.length
+      ? rows.map(({ title, status, detail, tone }) =>
+          `<article class="voice-tool" data-tone="${tone}">
+            <div><b>${safe(title)}</b><span>${safe(status)}</span></div>
+            ${detail ? `<p>${safe(detail)}</p>` : ''}
+          </article>`).join('')
+      : '<p class="hint">Tool calls will appear here during the conversation.</p>'
+  }
+  function trackVoiceTool(event) {
+    const line = voiceLine(event)
+    const key = event.callId || Symbol()
+    const title = voiceToolName(event.name)
+    const status = event.type === 'tool_started' ? 'Running'
+      : event.type === 'tool_cancelled' ? 'Cancelled'
+      : event.ok !== true ? 'Stopped'
+      : line?.tone === 'success' ? 'Done' : 'Returned'
+    voiceTools.set(key, { title, status, detail: line?.text, tone: line?.tone || 'working' })
+    if (voiceTools.size > 30) voiceTools.delete(voiceTools.keys().next().value)
+    showVoiceTools()
+  }
   function speech(t) {
+    if (inCall && ['tool_started', 'tool', 'tool_cancelled'].includes(t.type)) trackVoiceTool(t)
     if (t.type === 'turn' || t.type === 'interrupt') {
       if (finishSpeech(transcript.at(-1), t.type)) showSpeech()
       return
@@ -326,6 +355,8 @@ export function consoleUI(ctx) {
   function resetConversation() {
     showTurns([])
     transcript = []
+    voiceTools.clear()
+    showVoiceTools()
     toolCount = 0
     showSpeech()
     answer('')
@@ -335,10 +366,20 @@ export function consoleUI(ctx) {
     inCall = !!live
     if (live) {
       callNumber++
+      voiceTools.clear()
+      showVoiceTools()
       toolCount = 0
       if (transcript.length) transcript.at(-1).final = true
       stopReplay()
       chooseLog('speech')
+    } else {
+      for (const item of voiceTools.values()) {
+        if (item.status === 'Running') {
+          item.status = 'Call ended'
+          item.tone = 'note'
+        }
+      }
+      showVoiceTools()
     }
     showSpeech()
   }

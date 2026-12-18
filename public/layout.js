@@ -206,9 +206,18 @@ function session() {
       <button type="button" class="voice-screen-link screen-link" data-tab="connections" data-destination="permissions"></button>
       <div id="mode-hint">I’ll ask before sensitive actions.</div>
     </div>
-    <div class="sound">${wave}<div class="voice-switch"><div class="talk">${mic}${mute}</div>
+    <div class="sound">${wave}
+      <div class="voice-waves" aria-label="Live audio levels">
+        <div class="voice-channel"><span>Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
+        <div class="voice-channel"><span>Hover output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
+      </div>
+      <div class="voice-switch"><div class="talk">${mic}${mute}</div>
         ${voiceMenu}<span class="billing" hidden>Billed even on mute</span></div></div>
   </div>
+  <aside class="voice-tools" aria-labelledby="voice-tools-title">
+    <header><h2 id="voice-tools-title">Tool calls</h2><button type="button" class="soft" data-tab="session">Back to Session</button></header>
+    <div id="voice-tool-list" role="log" aria-label="Voice tool calls"></div>
+  </aside>
   <div class="session-chat">${chatToolbar}${chatModel}</div>
   <form id="composer" class="composer">
      ${field('What would you like to do?')}

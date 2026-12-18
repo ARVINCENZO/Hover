@@ -53,7 +53,8 @@ let noticeTimer,
   snapshotId = 0,
   statusStep = '',
   fireTask = '',
-  level = 0,
+  inputLevel = 0,
+  outputLevel = 0,
   elapsed = 0,
   reviewId,
   reviewTimer,
@@ -1320,13 +1321,14 @@ function event(kind, payload) {
       if (!connected) {
         voiceText = ''
         muted = false
-        level = 0
+        inputLevel = outputLevel = 0
       }
       renderStatus()
       break
     case 'voice_meter':
       if (main && connected && (!payload.id || !voiceSession || payload.id === voiceSession)) {
-        level = payload.value
+        inputLevel = payload.input ?? (payload.status === 'Speaking' ? 0 : payload.value)
+        outputLevel = payload.output ?? (payload.status === 'Speaking' ? payload.value : 0)
         if (voiceText !== payload.status || muted !== !!payload.muted) {
           muted = !!payload.muted
           voiceText = payload.status
@@ -1439,13 +1441,20 @@ async function init() {
     save,
     config: ui?.config,
     notify,
-    read: () => ({
-      active: floating ? !!voice?.open : connected,
-      level: floating ? voice.visualLevel() : level,
-      id: floating ? voice?.id : voiceSession,
-      text: voiceText,
-      muted: floating ? voice.muted : muted,
-    }),
+    read: () => {
+      const { input, output } = floating
+        ? voice.visualLevels()
+        : { input: inputLevel, output: outputLevel }
+      return {
+        active: floating ? !!voice.open : connected,
+        level: Math.max(input, output),
+        input,
+        output,
+        id: floating ? voice.id : voiceSession,
+        text: voiceText,
+        muted: floating ? voice.muted : muted,
+      }
+    },
     navigate: (panel = 'voice') =>
       main
         ? ui.tab('connections', '', panel)
