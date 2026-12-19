@@ -35,6 +35,7 @@ for (const sentence of readme.replace(/\n(?!\n)/g, ' ').split(/(?<=[.!?])\s+|\n\
 
 const docs = [
   'README.md',
+  'START-HERE.md',
   'CHANGELOG.md',
   'CONTRIBUTING.md',
   'INTEGRATIONS.md',
@@ -43,6 +44,8 @@ const docs = [
   'docs/VERIFICATION.md',
   'docs/DECISION-2.md',
   'docs/LINUX.md',
+  'docs/REVERSE-ENGINEERING-GUIDE.md',
+  'docs/VOICE-TESTING-PLAYBOOK.md',
 ]
 const referenced = new Set()
 for (const file of docs) {

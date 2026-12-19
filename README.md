@@ -23,11 +23,12 @@ Hover finds the button, checks the action and shows you what changed.</p>
 </p>
 
 <p align="center">
-  <a href="#quick-start"><strong>Get started</strong></a> ·
+  <a href="START-HERE.md"><strong>Start here</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#google-sign-in">Google sign-in</a> ·
   <a href="#how-a-click-is-decided">How it works</a> ·
   <a href="#safety">Safety</a> ·
-  <a href="#the-video-and-this-repo">Video</a>
+  <a href="docs/REVERSE-ENGINEERING-GUIDE.md">Reverse-engineering guide</a>
 </p>
 
 Hover is an [open-source](LICENSE) assistant that floats above your apps. Use it to open tabs, click controls, type, research a topic or make an image. You can use an existing subscription, connect an API or run a model on your computer.
@@ -239,7 +240,7 @@ If you are on Windows, expect rough edges and please [report what you find](http
 
 ## The video and this repo
 
-If you came from the ChatGPT Skydive video, here’s what to expect when you try those demos.
+If you came from Mark Kashef's video, start with [START-HERE.md](START-HERE.md), read [Mark's Reverse-Engineering Guide](docs/REVERSE-ENGINEERING-GUIDE.md) for the full 6-step rebuild workflow and copy-ready prompts, and see [the Autonomous Voice Testing Playbook](docs/VOICE-TESTING-PLAYBOOK.md) for the speaker-to-mic testing loop. Here is what to expect when you try the filmed demos:
 
 - **Windows and Linux were not tested on real machines.** See [platform status](#status-at-a-glance).
 - **The opening demos used a Mac, Chrome, Fish Audio, Firecrawl and a Google key**, all set up beforehand. Each of those is optional here, and each demo needs the service it used.
