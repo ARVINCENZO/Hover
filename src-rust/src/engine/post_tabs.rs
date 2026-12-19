@@ -630,7 +630,7 @@ impl Run<'_> {
         .await??;
         let display_id = selected.as_ref().map(|display| display.id);
         let Some(mut page) = page else {
-            if cfg!(target_os = "macos") {
+            {
                 ensure!(
                     engine.device.permissions().accessibility,
                     "Allow Accessibility for Hover to read the browser's links."
@@ -647,13 +647,14 @@ impl Run<'_> {
                     reference,
                     nonce,
                 });
-                if cfg!(all(target_os = "macos", feature = "desktop")) {
+                let picker = engine.device.supports().displays && cfg!(feature = "desktop");
+                if picker {
                     engine.event(
                         "source_display_picker",
                         json!({"visible":true,"nonce":nonce,"reference":reference}),
                     );
                 }
-                let answer = if cfg!(all(target_os = "macos", feature = "desktop")) {
+                let answer = if picker {
                     "Which display has the source feed open? Click its Use this display button or tell me which screen."
                 } else {
                     "Which display has the source feed open?"
@@ -673,10 +674,9 @@ impl Run<'_> {
             if display_id.is_some() {
                 bail!("The requested display has no visible browser window with the source feed.");
             }
-            if cfg!(target_os = "macos") {
-                bail!("Bring the source page to the front in your browser so Hover can read its links.");
-            }
-            return Ok(None);
+            bail!(
+                "Bring the source page to the front in your browser so Hover can read its links."
+            );
         };
         if let Some(chat) = self.chat {
             engine.cancel_pending_browser(chat);

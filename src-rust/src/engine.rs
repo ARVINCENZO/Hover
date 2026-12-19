@@ -1643,7 +1643,7 @@ impl Runtime {
             && (delegated.is_none() || discovery::ranks_posts(goal));
         let grok_prompt = if x_search { None } else { delegated };
         let resume_grok = x_search
-            && cfg!(target_os = "macos")
+            && self.device.supports().grok_composer
             && goal.to_lowercase().contains("this grok reply");
         let picked = if let Some(DirectTool::DisplayChoice { nonce, display }) = direct {
             let pending = chat
@@ -2534,7 +2534,8 @@ impl Run<'_> {
                 "desktop",
                 json!({"req_id":self.id,"mode":self.mode,"activity":"Opening Grok"}),
             );
-            if cfg!(windows) {
+            // Without the verified composer adapter, the ordinary planner drives.
+            if !engine.device.supports().grok_composer {
                 self.via = c.p.executor();
                 return self.agent_loop(c, goal, None).await;
             }

@@ -45,6 +45,27 @@ pub struct Capabilities {
     pub content_protection: bool,
 }
 
+impl Capabilities {
+    /// Every capability on. For test and example drivers, whose behavior
+    /// must not depend on the machine the tests happen to run on.
+    pub const fn everything() -> Self {
+        Self {
+            platform: "fixture",
+            desktop_control: true,
+            takeover_monitor: true,
+            screen_capture: true,
+            tab_batches: true,
+            displays: true,
+            window_actions: true,
+            system_commands: true,
+            grok_composer: true,
+            credential_store: true,
+            global_shortcut: true,
+            content_protection: true,
+        }
+    }
+}
+
 pub fn capabilities() -> Capabilities {
     #[cfg(target_os = "macos")]
     {

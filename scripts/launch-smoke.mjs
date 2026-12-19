@@ -94,5 +94,10 @@ const result = {
 }
 console.log(JSON.stringify(result, null, 1))
 if (!result.ok && log) console.error(log.slice(-3000))
-if (!args.includes('--keep')) rmSync(root, { recursive: true, force: true })
+if (!args.includes('--keep')) {
+  // A webview helper can hold the folder briefly after exit. Cleanup is best effort.
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  } catch {}
+}
 process.exit(result.ok ? 0 : 1)

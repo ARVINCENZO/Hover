@@ -1102,6 +1102,9 @@ mod tests {
             widget_on_browser: AtomicBool,
         }
         impl DesktopDriver for Tabs {
+            fn supports(&self) -> crate::platform::Capabilities {
+                crate::platform::Capabilities::everything()
+            }
             fn permissions(&self) -> Permissions {
                 Permissions {
                     accessibility: true,

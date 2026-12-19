@@ -60,12 +60,14 @@ jobs:
           rustup toolchain install "$HOVER_RUST" --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
           rustup default "$HOVER_RUST"
       - name: Build assets
+        shell: bash
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npm test
           npm run check:installer
       - name: Test native backend and shared action policy
+        shell: bash
         working-directory: src-rust
         run: |
           cargo fmt --check
@@ -73,6 +75,7 @@ jobs:
           cargo test --locked
           cargo check --locked --no-default-features --all-targets
       - name: Score the routing development set
+        shell: bash
         working-directory: src-rust
         run: cargo run --locked --example routing_eval
       - name: Inspect desktop layouts, accessible names and contrast
@@ -93,6 +96,7 @@ jobs:
         working-directory: src-rust
         run: cargo clippy --locked --features custom-protocol --example audio_check -- -D warnings
       - name: Verify the official MCP client over stdio and HTTP
+        shell: bash
         run: |
           cargo build --locked --manifest-path src-rust/Cargo.toml --bin guard_check --bin reflexdesk
           node scripts/mcp-sdk.mjs
@@ -109,10 +113,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check exported records with independent readers
+        shell: bash
         run: |
           cargo build --locked --manifest-path src-rust/Cargo.toml --example export_check
           python scripts/import-check.py
       - name: Verify rejection and recovery for every bridge permission combination
+        shell: bash
         run: |
           python -m pip install --disable-pip-version-check uv==0.11.32
           uv run --no-project --python 3.12 scripts/mcp-python.py

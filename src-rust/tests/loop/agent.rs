@@ -35,7 +35,7 @@ impl DesktopDriver for Device {
     fn supports(&self) -> reflexdesk::platform::Capabilities {
         reflexdesk::platform::Capabilities {
             tab_batches: !self.no_tab_adapter,
-            ..reflexdesk::platform::capabilities()
+            ..reflexdesk::platform::Capabilities::everything()
         }
     }
     fn permissions(&self) -> Permissions {

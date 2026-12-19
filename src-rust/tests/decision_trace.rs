@@ -181,6 +181,9 @@ struct Desk {
     buttons: Mutex<Vec<&'static str>>,
 }
 impl DesktopDriver for Desk {
+    fn supports(&self) -> reflexdesk::platform::Capabilities {
+        reflexdesk::platform::Capabilities::everything()
+    }
     fn permissions(&self) -> Permissions {
         Permissions {
             capture: true,

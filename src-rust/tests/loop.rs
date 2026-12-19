@@ -36,6 +36,9 @@ struct TestWindow {
     loading_frame: bool,
 }
 impl DesktopDriver for TestWindow {
+    fn supports(&self) -> reflexdesk::platform::Capabilities {
+        reflexdesk::platform::Capabilities::everything()
+    }
     fn permissions(&self) -> Permissions {
         Permissions {
             capture: true,

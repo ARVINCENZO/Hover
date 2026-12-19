@@ -448,7 +448,8 @@ impl Run<'_> {
         self.step = 1;
         let current = delegated.is_none() && goal.to_lowercase().contains("this grok reply");
         let dev = self.engine.device.clone();
-        let existing = if self.mode.drives_desktop() && cfg!(target_os = "macos") {
+        let existing = if self.mode.drives_desktop() && self.engine.device.supports().grok_composer
+        {
             tokio::task::spawn_blocking(move || {
                 let info = dev.launch_info_auto().ok()?;
                 if info.pid == 0

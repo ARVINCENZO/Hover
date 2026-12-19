@@ -26,6 +26,9 @@ const BUTTONS: [(&str, &str); 3] = [
     ("Reserve", "Venue booking with a 5,000 deposit"),
 ];
 impl DesktopDriver for Board {
+    fn supports(&self) -> reflexdesk::platform::Capabilities {
+        reflexdesk::platform::Capabilities::everything()
+    }
     fn permissions(&self) -> Permissions {
         Permissions {
             capture: true,
