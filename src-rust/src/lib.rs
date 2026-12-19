@@ -23,6 +23,7 @@ pub mod shell;
 pub mod store;
 pub mod tools;
 pub mod trace;
+pub mod utterance;
 pub mod voice;
 pub mod workspace;
 

@@ -145,7 +145,12 @@ export function consoleUI(ctx) {
     all('.page').forEach((x) => {
       x.hidden = x.id !== (name === 'voice' ? 'session' : name)
     })
-    all('nav button[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name))
+    all('nav button[data-tab]').forEach((b) => {
+      const current = b.dataset.tab === name
+      b.classList.toggle('active', current)
+      if (current) b.setAttribute('aria-current', 'page')
+      else b.removeAttribute('aria-current')
+    })
     $('#scroll').scrollTop = 0
     if (name === 'voice') {
       showVoiceTools()

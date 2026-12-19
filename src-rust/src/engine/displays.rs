@@ -113,6 +113,15 @@ pub(super) fn source_correction(input: &str) -> Option<TargetDisplay> {
             })
         })
         .map_or(input, |(_, last)| last.trim());
+    // A bare "the other one" answers "which display?" when one was asked.
+    if matches!(
+        last.trim_end_matches(['.', '!', '?'])
+            .to_ascii_lowercase()
+            .as_str(),
+        "the other one" | "other one" | "the other" | "not this one" | "not that one"
+    ) {
+        return Some(TargetDisplay::Other);
+    }
     let (remaining, target) = extract_source(last);
     let remaining = remaining
         .trim()
@@ -146,10 +155,22 @@ pub(super) fn open_target(input: &str) -> Result<Option<(TargetDisplay, navigati
     } else {
         words.into_owned()
     };
-    let destination = navigation::parse(&open)
-        .filter(|nav| nav.compare.is_none() && nav.video.is_none())
-        .context("Name the app or page you want opened on that display")?;
-    Ok(Some((target, destination)))
+    // Only an open request is placed on a display here. "Click Save on the
+    // other screen" names a display but is ordinary work for the planner.
+    let wants_open = [
+        "open ", "launch ", "show ", "start ", "go to ", "visit ", "put ", "move ",
+    ]
+    .iter()
+    .any(|verb| open.to_ascii_lowercase().starts_with(verb));
+    let destination =
+        navigation::parse(&open).filter(|nav| nav.compare.is_none() && nav.video.is_none());
+    match destination {
+        Some(destination) => Ok(Some((target, destination))),
+        None if wants_open => {
+            anyhow::bail!("Name the app or page you want opened on that display")
+        }
+        None => Ok(None),
+    }
 }
 
 pub(super) fn select(displays: &[Display], target: TargetDisplay) -> Result<&Display> {
@@ -248,6 +269,16 @@ fn parse_window_procedure(input: &str) -> Option<WindowProcedure> {
     if let Some(rest) = q.strip_prefix("hide ") {
         let app = navigation::installed_application(rest.trim())?;
         return Some(WindowProcedure::Hide(app));
+    }
+    // "Snap this window to the left", "put the window on the right side".
+    static SIDE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:tile|snap|dock|put|move) (?:this |the |my )?(?:window )?(?:to |on |onto )?(?:the )?(left|right)(?: (?:half|side))?(?: of (?:the |my )?(?:screen|display))?$").unwrap()
+    });
+    if let Some(side) = SIDE.captures(crate::utterance::tail(&q)) {
+        return Some(WindowProcedure::Tile(
+            if &side[1] == "left" { "left" } else { "right" },
+            None,
+        ));
     }
     if matches!(
         q.as_str(),

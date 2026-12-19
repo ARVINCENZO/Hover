@@ -53,8 +53,27 @@ pub(super) struct Request {
     destination: Destination,
     unpinned: bool,
     limit: Option<usize>,
-    skool: bool,
+    /// A feed the user named, as (display name, host). The batch then only
+    /// reads a browser page on that host.
+    site: Option<(&'static str, &'static str)>,
     display: Option<displays::TargetDisplay>,
+}
+
+/// Feeds a request may name instead of pointing at the current page.
+const SITES: [(&str, &str, &str); 6] = [
+    ("skool", "Skool", "skool.com"),
+    ("reddit", "Reddit", "reddit.com"),
+    ("hacker news", "Hacker News", "news.ycombinator.com"),
+    ("linkedin", "LinkedIn", "linkedin.com"),
+    ("substack", "Substack", "substack.com"),
+    ("medium", "Medium", "medium.com"),
+];
+fn named_site(word: &str) -> Option<(&'static str, &'static str)> {
+    let word = word.trim().to_ascii_lowercase();
+    SITES
+        .iter()
+        .find(|(name, _, _)| *name == word)
+        .map(|(_, shown, host)| (*shown, *host))
 }
 
 impl Request {
@@ -73,7 +92,9 @@ impl Request {
             self.scope.noun(2)
         };
         let pinned = if self.unpinned { " unpinned" } else { "" };
-        let site = if self.skool { " on Skool" } else { "" };
+        let site = self
+            .site
+            .map_or(String::new(), |(name, _)| format!(" on {name}"));
         let place = self.destination.noun(true);
         format!("Open {count}{pinned} {scope}{site} in new {place}")
     }
@@ -141,7 +162,7 @@ pub(super) fn close_request(goal: &str) -> Option<CloseRequest> {
         regex::Regex::new(r"^(?P<prefix>close (?:only )?(?:all (?:of )?)?(?:the )?)(?P<count>[0-9]+) (?:new )?tabs\b")
             .unwrap()
     });
-    let goal = navigation::without_prefix(goal);
+    let goal = navigation::without_prefix(crate::utterance::core(goal));
     let words = goal.trim_end_matches(['.', '!', '?']).split_whitespace();
     let normalized = words.collect::<Vec<_>>().join(" ").to_ascii_lowercase();
     let (normalized, inline_count) = if let Some(matched) = INLINE_COUNT.captures(&normalized) {
@@ -209,7 +230,9 @@ pub(super) fn close_request(goal: &str) -> Option<CloseRequest> {
 }
 
 pub(super) fn unresolved_tab_follow_up(goal: &str) -> bool {
-    let normalized = navigation::without_prefix(goal).trim().to_ascii_lowercase();
+    let normalized = navigation::without_prefix(crate::utterance::core(goal))
+        .trim()
+        .to_ascii_lowercase();
     normalized.starts_with("close ")
         && (normalized.starts_with("close them ")
             || normalized.starts_with("close those ")
@@ -224,7 +247,7 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         regex::Regex::new(concat!(
             r"(?i)^open(?:\s+up)?\s+(?:(?P<bulk>each|every|all(?:\s+of)?)\s+)?(?:(?:the|these|those)\s+)?",
             r"(?:first\s+(?P<count>[0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?",
-            r"(?:visible\s+)?(?P<unpinned>(?:non[\s-]+pinned|unpinned)\s+)?(?:(?P<site>skool|school)\s+(?:community\s+)?)?(?P<scope>top\s+(?:headlines?|stories)|headlines?|posts?|articles?|stories|links?)\b(?P<tail>.*)$"
+            r"(?:visible\s+)?(?P<unpinned>(?:non[\s-]+pinned|unpinned)\s+)?(?:(?P<site>skool|reddit|hacker\s+news|linkedin|substack|medium)\s+(?:community\s+)?)?(?P<scope>top\s+(?:headlines?|stories|results?|posts?|links?)|headlines?|posts?|articles?|stories|links?|results?|videos?|repos?|repositories|threads?|items?|products?|listings?|entries)\b(?P<tail>.*)$"
         ))
         .unwrap()
     });
@@ -239,7 +262,8 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
     static SOURCE: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
             r"(?i)^(?:right\s+here|here|(?:in|on|from)\s+",
-            r"(?:(?:the|my)\s+(?:(?:current|active|open)\s+)?|this\s+)(?:page|tab|feed|results)|",
+            r"(?:(?:the|my)\s+(?:(?:current|active|open)\s+)?|this\s+)(?:page|tab|feed|results|site|website|subreddit|channel|list|search|board|forum|blog|newsletter|timeline)|",
+            r"(?:in|on)\s+school|",
             r"(?:on|from)\s+(?:these|those)\s+results)$"
         ))
         .unwrap()
@@ -253,7 +277,7 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         )).unwrap()
     });
     let (words, display) = displays::extract_source(goal);
-    let request = navigation::without_prefix(words.trim());
+    let request = navigation::without_prefix(crate::utterance::core(words.trim()));
     let matches = REQUEST.captures(request.trim_end_matches(['.', '!', '?']).trim_end())?;
     let limit = match matches.name("count") {
         None => None,
@@ -279,11 +303,14 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         }
     };
     let kind = matches["scope"].to_ascii_lowercase();
-    let scope = match kind.split_whitespace().next()? {
-        "top" => Scope::TopHeadlines,
+    let scope = match kind.as_str() {
+        "top headlines" | "top headline" | "top stories" => Scope::TopHeadlines,
         "headline" | "headlines" => Scope::Headlines,
-        "link" | "links" => Scope::Links,
-        _ => Scope::Posts,
+        "post" | "posts" | "article" | "articles" | "stories" | "thread" | "threads"
+        | "top posts" | "top post" => Scope::Posts,
+        // Results, videos, repositories and other list items are the page's
+        // repeated links. The reader picks them by structure, not by noun.
+        _ => Scope::Links,
     };
     if matches.name("bulk").is_none()
         && limit.is_none()
@@ -299,28 +326,24 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         let text = trim(text);
         let excluded = EXCLUDE_PINNED.find(text);
         let location = excluded.map_or(text, |m| trim(&text[..m.start()]));
-        let skool = matches!(
-            location.to_ascii_lowercase().as_str(),
-            "on skool"
-                | "in skool"
-                | "from skool"
-                | "in school"
-                | "on school"
-                | "on the skool feed"
-                | "on my skool feed"
-                | "from my skool feed"
-        );
-        (location.is_empty() || skool || SOURCE.is_match(location)).then_some((
+        // "on Reddit", "from my Skool feed": a named feed instead of "here".
+        static NAMED: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r"(?i)^(?:on|in|from)\s+(?:the\s+|my\s+)?(skool|reddit|hacker\s+news|linkedin|substack|medium)(?:\s+(?:feed|community|page|site))?$").unwrap()
+        });
+        let site = NAMED
+            .captures(location)
+            .and_then(|m| named_site(&m[1].split_whitespace().collect::<Vec<_>>().join(" ")));
+        (location.is_empty() || site.is_some() || SOURCE.is_match(location)).then_some((
             !location.is_empty(),
             excluded.is_some(),
-            skool,
+            site,
         ))
     };
     let tail = matches["tail"].trim();
-    let (destination, skool) = if let Some(placement) = PLACEMENT.captures(tail) {
+    let (destination, site) = if let Some(placement) = PLACEMENT.captures(tail) {
         let span = placement.get(0)?;
-        let (leading_source, leading_exclusion, leading_skool) = source(&tail[..span.start()])?;
-        let (trailing_source, trailing_exclusion, trailing_skool) = source(&tail[span.end()..])?;
+        let (leading_source, leading_exclusion, leading_site) = source(&tail[..span.start()])?;
+        let (trailing_source, trailing_exclusion, trailing_site) = source(&tail[span.end()..])?;
         if leading_source && trailing_source {
             return None;
         }
@@ -330,11 +353,11 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         } else {
             Destination::Tab
         };
-        (destination, leading_skool || trailing_skool)
+        (destination, leading_site.or(trailing_site))
     } else {
-        let (_, exclusion, skool) = source(tail)?;
+        let (_, exclusion, site) = source(tail)?;
         unpinned |= exclusion;
-        (Destination::Tab, skool)
+        (Destination::Tab, site)
     };
     if unpinned && scope != Scope::Posts {
         return None;
@@ -344,7 +367,11 @@ pub(super) fn requested(goal: &str) -> Option<Request> {
         destination,
         unpinned,
         limit,
-        skool: skool || matches.name("site").is_some(),
+        site: site.or_else(|| {
+            matches.name("site").and_then(|m| {
+                named_site(&m.as_str().split_whitespace().collect::<Vec<_>>().join(" "))
+            })
+        }),
         display,
     })
 }
@@ -533,7 +560,7 @@ impl Run<'_> {
             destination,
             unpinned,
             limit,
-            skool,
+            site,
             display,
         } = request;
         // Verified tab batches need a browser adapter. Without one, let the
@@ -572,12 +599,13 @@ impl Run<'_> {
         let (page, selected, widget_display) = tokio::task::spawn_blocking(move || {
             let matching = |page: Option<BrowserPage>| {
                 page.filter(|page| {
-                    !skool
-                        || web_url(&page.document).is_some_and(|url| {
+                    site.is_none_or(|(_, wanted)| {
+                        web_url(&page.document).is_some_and(|url| {
                             url.host_str().is_some_and(|host| {
-                                host == "skool.com" || host.ends_with(".skool.com")
+                                host == wanted || host.ends_with(&format!(".{wanted}"))
                             })
                         })
+                    })
                 })
             };
             if let Some(display) = selected {
@@ -1104,7 +1132,13 @@ mod tests {
         ] {
             let request = requested(goal).unwrap_or_else(|| panic!("{goal}"));
             assert_eq!(request.limit, Some(4));
-            assert!(request.skool && !request.unpinned);
+            // "in school" is how speech hears many things. It means the
+            // current page. Only a feed named in writing restricts the host.
+            assert_eq!(
+                request.site.map(|site| site.1),
+                goal.contains("Skool").then_some("skool.com")
+            );
+            assert!(!request.unpinned);
             assert!(request.destination == Destination::Tab);
             assert_eq!(
                 request.display,
@@ -1212,6 +1246,42 @@ mod tests {
             "Open every post in my feed in a new tab and like them",
             "Open every post in a new tab from my feed then scroll",
             "Open specific posts in a new tab",
+        ] {
+            assert!(requested(goal).is_none(), "{goal}");
+        }
+    }
+
+    #[test]
+    fn list_items_of_any_kind_open_from_the_current_page_and_other_sources_do_not() {
+        for goal in [
+            "open the first three results in new tabs",
+            "Okay, open every article on this page in a new window",
+            "okay um open all the top stories in new tabs",
+            "open every post on this subreddit in new tabs",
+            "open all the videos here in new tabs",
+            "Open the first five repos on this page in new tabs.",
+            "open every thread on Reddit in new tabs",
+        ] {
+            assert!(requested(goal).is_some(), "{goal}");
+        }
+        assert_eq!(
+            requested("open every thread on Reddit in new tabs")
+                .unwrap()
+                .site,
+            Some(("Reddit", "reddit.com"))
+        );
+        assert!(
+            requested("Okay, open every article on this page in a new window")
+                .is_some_and(|r| r.destination == Destination::Window)
+        );
+        // Links inside an email or a document are not a browser page batch,
+        // and a refusal is not a request.
+        for goal in [
+            "Open all the links in this email in new tabs",
+            "open every link in this document in new tabs",
+            "don't open all the links in new tabs",
+            "open the results",
+            "open my posts folder",
         ] {
             assert!(requested(goal).is_none(), "{goal}");
         }

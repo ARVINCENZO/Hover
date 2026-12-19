@@ -51,10 +51,49 @@ pub fn image_ratio(prompt: &str) -> &'static str {
     }
 }
 pub fn system_command(input: &str) -> bool {
-    static REQUEST: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?:(?:un)?mute(?: volume| mac| audio)?|(?:set (?:the )?)?volume(?: to)? [0-9]{1,3}%?|(?:turn (?:the )?)?volume (?:up|down)|turn (?:up|down) (?:the )?volume|louder|quieter|lower volume|(?:dark|light) mode(?: on| off)?|(?:enable|disable|turn on|turn off|switch to) (?:dark|light) mode|toggle (?:dark mode|appearance))[.!]?$").unwrap()
+    system_canonical(input).is_some()
+}
+
+/// A system control in the one spelling every platform adapter understands:
+/// `mute`, `unmute`, `volume up`, `volume down`, `volume 30`, `dark mode on`,
+/// `dark mode off` or `toggle dark mode`. People phrase these many ways. The
+/// adapter should not have to know them all.
+pub fn system_canonical(input: &str) -> Option<String> {
+    static SOUND: &str = r"(?:the |my )?(?:volume|sound|audio)";
+    static BIT: &str = r"(?: (?:a )?(?:bit|little|little bit|touch|notch|tad))?";
+    static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+        let rule = |pattern: String, name: &'static str| (Regex::new(&pattern).unwrap(), name);
+        vec![
+            rule(r"^mute(?: (?:the |my )?(?:volume|sound|audio|mac|computer|speakers?))?$".into(), "mute"),
+            rule(r"^unmute(?: (?:the |my )?(?:volume|sound|audio|mac|computer|speakers?))?$".into(), "unmute"),
+            rule(format!(r"^(?:(?:turn|crank|bring) {SOUND} up|(?:turn|crank) up {SOUND}|(?:raise|increase) {SOUND}|volume up|louder|make it louder){BIT}$"), "volume up"),
+            rule(format!(r"^(?:(?:turn|bring) {SOUND} down|turn down {SOUND}|(?:lower|decrease|reduce) {SOUND}|volume down|quieter|make it quieter){BIT}$"), "volume down"),
+            rule(r"^(?:dark mode(?: on)?|(?:enable|turn on|switch to|use|go to) (?:the )?dark mode)$".into(), "dark mode on"),
+            rule(r"^(?:light mode(?: on)?|dark mode off|(?:disable|turn off) (?:the )?dark mode|(?:enable|turn on|switch to|use|go to) (?:the )?light mode)$".into(), "dark mode off"),
+            rule(r"^toggle (?:the )?(?:dark mode|appearance)$".into(), "toggle dark mode"),
+        ]
     });
-    REQUEST.is_match(command(input))
+    static LEVEL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:(?:set|put|change|turn) )?(?:the |my )?(?:volume|sound)(?: (?:to|at))? ([0-9]{1,3})(?: ?%| percent)?$").unwrap()
+    });
+    let text = crate::utterance::tail(command(input)).to_lowercase();
+    if let Some(level) = LEVEL.captures(&text) {
+        return Some(format!("volume {}", level[1].parse::<u32>().ok()?.min(100)));
+    }
+    RULES
+        .iter()
+        .find(|(pattern, _)| pattern.is_match(&text))
+        .map(|(_, name)| (*name).to_owned())
+}
+
+/// Whether a request names the Studio or an image in it. Studio edits such
+/// as "add a title" only apply when it does, or when the conversation was
+/// just working on a Studio image. Otherwise they are work for another app.
+pub fn names_studio(input: &str) -> bool {
+    static WORDS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:studio|image|photo|picture|infographic|thumbnail|poster|canvas|colou?rs?|artwork)\b").unwrap()
+    });
+    WORDS.is_match(input)
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DirectShortcut {
@@ -144,6 +183,14 @@ pub(crate) fn image_instructions(input: &str) -> bool {
     TEXT.is_match(input)
 }
 impl Control {
+    /// Opening a panel or generating an image is unambiguous. Every other
+    /// control edits the current Studio image.
+    pub fn edits_image(&self) -> bool {
+        !matches!(
+            self,
+            Self::Navigate { .. } | Self::PrepareImage { .. } | Self::LoadImage { .. }
+        )
+    }
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Navigate { tab } => ensure!(TABS.contains(&tab.as_str()), "Unknown panel"),
@@ -265,11 +312,27 @@ impl Control {
             r"^make (?:that|it|(?:this|that|the) (?:image|photo|picture|shot|thumbnail|poster|infographic|colou?rs)) (?:a (?:little |tiny )?bit |a little |slightly |a touch )?(warmer|cooler|brighter|darker)$"
         ).unwrap()
         });
-        if let Some((field, delta)) = match ADJUST
+        // "Cool the image down a touch", "warm it up a little".
+        static VERB: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+            r"^(warm|cool|brighten|darken) (?:that|it|(?:this|that|the) (?:image|photo|picture|shot|thumbnail|poster|infographic|colou?rs))(?: (?:up|down))?(?: (?:a (?:little |tiny )?bit|a little|slightly|a touch))?$"
+        ).unwrap()
+        });
+        let verb_form = VERB
             .captures(q)
             .and_then(|m| m.get(1))
-            .map_or(q, |v| v.as_str())
-        {
+            .map(|v| match v.as_str() {
+                "warm" => "warmer",
+                "cool" => "cooler",
+                "brighten" => "brighter",
+                _ => "darker",
+            });
+        if let Some((field, delta)) = match verb_form.unwrap_or_else(|| {
+            ADJUST
+                .captures(q)
+                .and_then(|m| m.get(1))
+                .map_or(q, |v| v.as_str())
+        }) {
             "warmer" | "warm it up" => Some(("warmth", 18)),
             "cooler" | "cool it down" => Some(("warmth", -18)),
             "brighter" | "brighten it" => Some(("exposure", 14)),

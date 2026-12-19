@@ -129,24 +129,9 @@ pub(crate) enum Command<'a> {
 }
 
 pub(crate) fn command(goal: &str) -> Option<Command<'_>> {
-    let goal = goal.trim();
-    for prefix in [
-        "okay,",
-        "okay ",
-        "ok,",
-        "ok ",
-        "can you ",
-        "could you ",
-        "please ",
-    ] {
-        if goal
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-        {
-            return command(&goal[prefix.len()..]);
-        }
-    }
-    command_text(goal)
+    // Save and list are matched on the bare command. "Use workflow X for ..."
+    // keeps the rest of the sentence exactly as written, punctuation included.
+    command_text(crate::utterance::core(goal), crate::utterance::lead(goal))
 }
 
 #[cfg(test)]
@@ -160,58 +145,92 @@ fn a_spoken_leadin_preserves_the_workflow_name() {
         command("OK, please save this workflow."),
         Some(Command::Save(None))
     );
+    // The cue as it was actually spoken on camera, and other natural forms.
+    for (said, name) in [
+        (
+            "Great, save this workflow as TechCrunch Top Headlines.",
+            Some("TechCrunch Top Headlines"),
+        ),
+        (
+            "Can you remember how you did that and call it Inbox Zero?",
+            Some("Inbox Zero"),
+        ),
+        (
+            "save that as a workflow called morning news",
+            Some("morning news"),
+        ),
+        (
+            "okay save this work flow as daily digest",
+            Some("daily digest"),
+        ),
+        ("remember how you did the last one", None),
+        ("Remember how you did that.", None),
+        ("save the last workflow", None),
+        (
+            "keep this as a workflow, named \"Weekly report\"",
+            Some("Weekly report"),
+        ),
+    ] {
+        assert_eq!(command(said), Some(Command::Save(name)), "{said}");
+    }
+    for said in [
+        "what workflows do I have saved",
+        "Show me my workflows",
+        "list saved workflows please",
+        "which are my saved work flows?",
+    ] {
+        assert_eq!(command(said), Some(Command::List), "{said}");
+    }
+    // A refusal, a question about the feature and an ordinary memory are not commands.
+    for said in [
+        "don't save this workflow",
+        "what is a workflow?",
+        "remember to save my work",
+        "save this document as Report",
+        "how do I save a workflow",
+    ] {
+        assert_eq!(command(said), None, "{said}");
+    }
 }
 
-fn command_text(goal: &str) -> Option<Command<'_>> {
-    let lower = goal.to_ascii_lowercase();
-    let command = lower.trim_end_matches(['.', '!', '?']);
-    if matches!(
-        command,
-        "remember how you did that"
-            | "remember how you did this"
-            | "save that workflow"
-            | "save this workflow"
-            | "save the last workflow"
-            | "remember this workflow"
-            | "remember that workflow"
-            | "save that as a workflow"
-            | "save this as a workflow"
-            | "save it as a workflow"
-            | "remember this as a workflow"
-            | "remember that as a workflow"
-    ) {
-        return Some(Command::Save(None));
+fn command_text<'a>(goal: &'a str, whole: &'a str) -> Option<Command<'a>> {
+    use std::sync::LazyLock;
+    // One grammar for typed and spoken requests. Speech recognition splits
+    // "workflow" and adds or drops articles, and people name a workflow with
+    // "as", "called", "named" or "and call it".
+    static SAVE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:remember how you did (?:that|this|it|the last one)",
+            r"|(?:save|remember|store|keep) (?:(?:that|this|it|the last one) )?(?:as )?",
+            r"(?:a |the |my )?(?:last )?work ?flow)",
+            r"(?:,?\s+(?:as|named|called|and (?:call|name) it|call it|name it)\s+(?P<name>.+))?$"
+        ))
+        .unwrap()
+    });
+    static LIST: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:(?:list|show|tell me|what are|which are)(?: me)? (?:all )?(?:of )?",
+            r"(?:my |the |your )?(?:saved )?work ?flows(?: (?:do )?(?:i|you) have(?: saved)?)?",
+            r"|what (?:saved )?work ?flows (?:do (?:i|you) have(?: saved)?|are saved|have i saved))$"
+        ))
+        .unwrap()
+    });
+    if let Some(found) = SAVE.captures(goal) {
+        let name = found.name("name").map(|m| {
+            m.as_str()
+                .trim()
+                .trim_matches(|c| matches!(c, '"' | '\'' | '\u{201c}' | '\u{201d}'))
+        });
+        return match name {
+            Some("") => None,
+            name => Some(Command::Save(name)),
+        };
     }
-    if matches!(
-        command,
-        "list workflows"
-            | "list saved workflows"
-            | "show workflows"
-            | "show saved workflows"
-            | "show my workflows"
-            | "show me my workflows"
-            | "list my workflows"
-    ) {
+    if LIST.is_match(goal) {
         return Some(Command::List);
     }
-    for prefix in [
-        "remember how you did that as ",
-        "save this workflow as ",
-        "save that workflow as ",
-        "save this workflow named ",
-        "save that workflow named ",
-        "save this as a workflow called ",
-        "save that as a workflow called ",
-        "save it as a workflow called ",
-    ] {
-        if lower.starts_with(prefix) {
-            let name = goal[prefix.len()..]
-                .trim_end_matches(['.', '!', '?'])
-                .trim()
-                .trim_matches('"');
-            return (!name.is_empty()).then_some(Command::Save(Some(name)));
-        }
-    }
+    let goal = whole;
+    let lower = goal.to_ascii_lowercase();
     for prefix in ["use workflow ", "use the workflow ", "use my workflow "] {
         if lower.starts_with(prefix) {
             let rest = goal[prefix.len()..].trim();

@@ -65,16 +65,17 @@ pub fn preview(request: &str, context: Context) -> Preview {
         Some(workflow::Command::Use { request, .. }) => request,
         None => request,
     };
-    if matches!(goal.to_lowercase().as_str(), "stop" | "cancel" | "pause") {
+    if stop_request(goal) {
         return fixed("stop", "");
     }
     if let Some(prompt) = codex_thread::prompt(goal) {
         return fixed("codex.thread", prompt);
     }
-    if discovery::x_task(goal) {
+    let delegated = discovery::grok_prompt(goal, context.voice);
+    if discovery::x_task(goal) && (delegated.is_none() || discovery::ranks_posts(goal)) {
         return fixed("x.research", "");
     }
-    if let Some(prompt) = discovery::grok_prompt(goal, context.voice) {
+    if let Some(prompt) = delegated {
         return fixed("grok.handoff", prompt);
     }
     if let Some(batch) = post_tabs::requested(goal) {
@@ -99,17 +100,14 @@ pub fn preview(request: &str, context: Context) -> Preview {
     if goal.eq_ignore_ascii_case("status") {
         return fixed("status", "");
     }
-    for (prefix, route) in [
-        ("remember ", "memory.save"),
-        ("recall ", "memory.recall"),
-        ("label ", "debug.label"),
-    ] {
-        if let Some(text) = goal.strip_prefix(prefix) {
-            return fixed(route, text);
-        }
+    if let Some((save, text)) = memory_command(goal) {
+        return fixed(if save { "memory.save" } else { "memory.recall" }, text);
     }
-    if crate::controls::system_command(goal) {
-        return fixed("system.command", crate::controls::command(goal));
+    if let Some(text) = caption_command(goal) {
+        return fixed("debug.label", text);
+    }
+    if let Some(command) = crate::controls::system_canonical(goal) {
+        return fixed("system.command", command);
     }
     if displays::is_window_procedure(goal) {
         return fixed("window.procedure", crate::controls::command(goal));
@@ -129,7 +127,9 @@ pub fn preview(request: &str, context: Context) -> Preview {
         Err(error) => return fixed("display.error", error.to_string()),
         Ok(None) => {}
     }
-    if let Some(control) = crate::controls::Control::from_request(goal) {
+    if let Some(control) = crate::controls::Control::from_request(goal)
+        .filter(|control| !control.edits_image() || crate::controls::names_studio(goal))
+    {
         use crate::controls::Control::*;
         return match control {
             Navigate { tab } => fixed("panel.navigate", tab),

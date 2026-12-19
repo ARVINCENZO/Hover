@@ -1275,6 +1275,9 @@ function event(kind, payload) {
         focusCommand()
       }
       break
+    case 'voice_workspace_closed':
+      if (main) ui?.tab('session')
+      break
     case 'navigate':
       ui?.tab(payload.tab, payload.goal, payload.panel, payload.proposal)
       if (main && payload.tab === 'session' && payload.panel === 'choose-voice') protect(null, voiceUI.choose)
@@ -1328,6 +1331,12 @@ function event(kind, payload) {
         voiceBands = {}
       }
       renderStatus()
+      break
+    case 'voice_meter_tick':
+      if (floating && voice?.open && (!payload.id || payload.id === voice.id)) {
+        voice.nudgeDirect?.()
+        voiceUI?.sampleMeter()
+      }
       break
     case 'voice_meter':
       if (main && connected && (!payload.id || !voiceSession || payload.id === voiceSession)) {
@@ -1448,11 +1457,11 @@ async function init() {
     save,
     config: ui?.config,
     notify,
-    readSpectra: () => floating ? voice.visualSpectra() : performance.now() - meterAt < 160 ? voiceBands : {},
+    readSpectra: () => floating ? voice.visualSpectra() : performance.now() - meterAt < 400 ? voiceBands : {},
     read: () => {
       const { input, output } = floating
         ? voice.visualLevels()
-        : performance.now() - meterAt < 250
+        : performance.now() - meterAt < 400
           ? { input: inputLevel, output: outputLevel }
           : { input: 0, output: 0 }
       return {

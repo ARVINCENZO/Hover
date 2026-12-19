@@ -45,12 +45,12 @@ export function voiceControls({ floating, send, read, readSpectra, state, save, 
   })
   const redrawChannels = floating ? [] : [
     soundField($('.input-wave'), 'input', () => {
-      const { active, muted } = read()
-      return { active, bands: readSpectra().mic, muted }
+      const { active, muted, input } = read()
+      return { active, level: input, bands: readSpectra().mic, muted }
     }),
     soundField($('.output-wave'), 'output', () => {
-      const { active } = read()
-      return { active, bands: readSpectra().reply }
+      const { active, output } = read()
+      return { active, level: output, bands: readSpectra().reply }
     }),
   ]
   const chooser = $('#voice-chooser')
@@ -60,6 +60,7 @@ export function voiceControls({ floating, send, read, readSpectra, state, save, 
   let started = 0,
     tick,
     monitor,
+    lastSampleAt = 0,
     lastMuteIcon = '',
     lastMeterKey = ''
   const picker = $('#output-voice-picker')
@@ -221,6 +222,27 @@ export function voiceControls({ floating, send, read, readSpectra, state, save, 
     redraw()
     for (const updateChannel of redrawChannels) updateChannel()
   }
+  function sampleMeter(force = false) {
+    if (!floating) return
+    const now = performance.now()
+    if (!force && now - lastSampleAt < 20) return
+    const { active, id, input, output, text, muted } = read()
+    if (!active || !id) return
+    lastSampleAt = now
+    const bands = readSpectra()
+    const mic = Math.round(Math.min(1, input) * 100) / 100
+    const reply = Math.round(Math.min(1, output) * 100) / 100
+    const hasBands = bands.mic?.some(Boolean) || bands.reply?.some(Boolean) || false
+    const key = [id, mic, reply, text, muted, hasBands].join('|')
+    if (key === lastMeterKey && !mic && !reply && !hasBands) return
+    redraw()
+    lastMeterKey = key
+    send('voice_meter', {
+      id, input: mic, output: reply, status: text, muted,
+      mic_bands: bands.mic && Array.from(bands.mic),
+      reply_bands: bands.reply && Array.from(bands.reply),
+    }).catch(() => {})
+  }
   function update() {
     const { active, muted } = read()
     const service = state().prefs.voice
@@ -229,28 +251,12 @@ export function voiceControls({ floating, send, read, readSpectra, state, save, 
       started = performance.now()
       duration()
       tick = setInterval(duration, 1000)
-      if (floating)
-        monitor = setInterval(() => {
-          const { id, input, output, text, muted } = read()
-          if (!id) return
-          const bands = readSpectra()
-          const mic = Math.round(Math.min(1, input) * 100) / 100
-          const reply = Math.round(Math.min(1, output) * 100) / 100
-          const hasBands = bands.mic?.some(Boolean) || bands.reply?.some(Boolean) || false
-          const key = [id, mic, reply, text, muted, hasBands].join('|')
-          if (key === lastMeterKey && !mic && !reply && !hasBands) return
-          redraw()
-          lastMeterKey = key
-          send('voice_meter', {
-            id, input: mic, output: reply, status: text, muted,
-            mic_bands: bands.mic && Array.from(bands.mic),
-            reply_bands: bands.reply && Array.from(bands.reply),
-          }).catch(() => {})
-        }, 32)
+      if (floating) monitor = setInterval(() => sampleMeter(), 32)
     } else if (!active && tick) {
       clearInterval(monitor)
       clearInterval(tick)
       tick = monitor = null
+      lastSampleAt = 0
       lastMeterKey = ''
     }
     clock.hidden = !active
@@ -367,5 +373,5 @@ export function voiceControls({ floating, send, read, readSpectra, state, save, 
       notify('Set up a private Fish Agent to start a call.')
     }
   }
-  return { update, redrawMeters, choose, select, close: () => chooser?.close() }
+  return { update, redrawMeters, sampleMeter, choose, select, close: () => chooser?.close() }
 }

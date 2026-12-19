@@ -29,6 +29,25 @@ export class LiveInput {
   }
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)))
+// Browsers report microphone failures as terse engine messages that differ
+// between WebKit and Chromium. Map them by error name to something a person
+// can act on, worded so the interface can offer the right settings button.
+export const savedMicMissing = (error) =>
+  ['OverconstrainedError', 'NotFoundError', 'DevicesNotFoundError'].includes(error?.name)
+export function micError(error) {
+  const text =
+    {
+      NotAllowedError: 'Microphone access is off for Hover. Allow Microphone in system settings, then start voice again.',
+      SecurityError: 'Microphone access is off for Hover. Allow Microphone in system settings, then start voice again.',
+      NotFoundError: 'No microphone was found. Connect one, then start voice again.',
+      DevicesNotFoundError: 'No microphone was found. Connect one, then start voice again.',
+      OverconstrainedError: 'The selected microphone is not available. Choose another microphone in Connections.',
+      NotReadableError: 'The microphone is in use by another app or did not start. Close the other app, then start voice again.',
+      AbortError: 'The microphone did not start. Start voice again.',
+    }[error?.name] || ''
+  return text ? Object.assign(Error(text), { name: error.name, cause: error }) : error
+}
+
 export class Conversation {
   constructor(send, update, capture = (constraints) => navigator.mediaDevices.getUserMedia(constraints)) {
     this.capture = capture
@@ -52,19 +71,32 @@ export class Conversation {
         if (epoch !== this.epoch) return
         if (granted !== true) throw Error('Allow Microphone access for Hover, then start voice again.')
       }
-      let media = useInterface
-        ? null
-        : await this.capture({
-            audio: {
-              ...(prefs.mic ? { deviceId: { exact: prefs.mic } } : {}),
-              // Keep speaker protection on unless the user has an isolated
-              // studio feed. macOS can suppress an entire external mix as echo.
-              echoCancellation: prefs.direct_mic === true ? { exact: false } : true,
-              noiseSuppression: false,
-              autoGainControl: false,
-              channelCount: 1,
-            },
-          })
+      const constraints = (device) => ({
+        audio: {
+          ...(device ? { deviceId: { exact: device } } : {}),
+          // Keep speaker protection on unless the user has an isolated
+          // studio feed. macOS can suppress an entire external mix as echo.
+          echoCancellation: prefs.direct_mic === true ? { exact: false } : true,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+        },
+      })
+      let media = null
+      if (!useInterface) {
+        try {
+          media = await this.capture(constraints(prefs.mic))
+        } catch (error) {
+          // A saved microphone that is unplugged must not block every call.
+          if (!prefs.mic || !savedMicMissing(error)) throw micError(error)
+          try {
+            media = await this.capture(constraints(''))
+          } catch (again) {
+            throw micError(again)
+          }
+          this.update('Saved microphone not found. Using the default one.')
+        }
+      }
       if (epoch !== this.epoch) {
         media?.getTracks().forEach((t) => t.stop())
         return
@@ -135,18 +167,23 @@ export class Conversation {
         if (!participant || input.readyState !== 'live') throw Error('Voice input disconnected')
         input.enabled = !this.muted
         // Observe the exact published mic and subscribed reply tracks.
+        // When direct_mic is active on the same AudioContext, tap the leveler
+        // node directly instead of looping through MediaStreamDestination.
         const context = (this.context = this.direct?.context || new AudioContext())
         void context.resume().catch(() => {})
-        const source = (this.source = context.createMediaStreamSource(new MediaStream([input])))
-        this.observeInput(context, source)
+        const inputSource =
+          this.direct?.leveler && this.direct.context === context
+            ? this.direct.leveler
+            : (this.source = context.createMediaStreamSource(new MediaStream([input])))
+        this.observeInput(context, inputSource)
         this.monitorReply(room, epoch, context)
         await participant.publishTrack(input, { source: 'microphone' })
         if (epoch !== this.epoch) return
         await session.setMicMuted(this.muted)
         if (epoch !== this.epoch) return
         this.meter = setInterval(() => {
-          this.level = Math.min(1, session.getInputVolume() * 4)
-          this.outputLevel = Math.min(1, session.getOutputVolume() * 4)
+          this.level = Math.max(this.inputLevel?.() || 0, Math.min(1, session.getInputVolume() * 4))
+          this.outputLevel = Math.max(this.outputLevelRead?.() || 0, Math.min(1, session.getOutputVolume() * 4))
         }, 48)
       } else if (prefs.voice === 'duplex') {
         const [{ DuplexPeer }, info] = await Promise.all([import('./duplex.js'), joining])
@@ -173,7 +210,10 @@ export class Conversation {
         // loud monitor can trigger a false interruption on its first word.
         // Duplex and Fish keep their independent barge-in paths.
         this.player = new Player(context, realtime, this.direct?.leveler)
-        const source = context.createMediaStreamSource(media)
+        const source =
+          this.direct?.leveler && this.direct.context === context
+            ? this.direct.leveler
+            : context.createMediaStreamSource(media)
         this.observeInput(context, source)
         const node = new AudioWorkletNode(context, 'desktop-input', { numberOfOutputs: 0 })
         this.node = node
@@ -196,7 +236,7 @@ export class Conversation {
           }
         }
         source.connect(node)
-        this.source = source
+        if (source !== this.direct?.leveler) this.source = source
         await joining
         if (epoch === this.epoch) {
           stream.connect()
@@ -221,14 +261,20 @@ export class Conversation {
     }
   }
   observeInput(context, source) {
-    const meter = speechAnalyser(context)
+    this.inputMeter?.disconnect()
+    const meter = speechAnalyser(context, 12)
     source.connect(meter.node)
+    this.inputMeter = meter
     this.inputSpectrum = meter.read
+    this.inputLevel = meter.level
   }
   monitorReply(room, epoch, context = this.context ?? this.direct?.context) {
     const reference = this.direct?.leveler
-    const meter = context.createAnalyser ? speechAnalyser(context) : null
+    this.outputMeter?.disconnect()
+    const meter = context.createAnalyser ? speechAnalyser(context, 7) : null
+    this.outputMeter = meter
     this.outputSpectrum = meter?.read
+    this.outputLevelRead = meter?.level
     // LiveKit can publish backchannels as another track. Keep every
     // subscribed speaker attached, including across a reconnect.
     const sources = new Map()
@@ -286,7 +332,14 @@ export class Conversation {
     if (raw) context.createMediaStreamSource(raw).connect(leveler)
     else {
       let last = performance.now()
+      let pulling = false
+      let lastPull = 0
       const pump = async () => {
+        if (pulling || epoch !== this.epoch) return
+        pulling = true
+        clearTimeout(direct.timer)
+        direct.timer = null
+        lastPull = performance.now()
         const muted = !!(this.muted || this.changingMute)
         try {
           const block = await this.send('direct_pull', { id, muted })
@@ -300,13 +353,21 @@ export class Conversation {
           direct.timer = setTimeout(pump, 20)
         } catch {
           lost('Microphone input closed')
+        } finally {
+          pulling = false
         }
+      }
+      direct.nudge = () => {
+        if (!pulling && performance.now() - lastPull >= 18) void pump()
       }
       void pump()
     }
     leveler.connect(output)
     this.media = output.stream
     return this.media
+  }
+  nudgeDirect() {
+    this.direct?.nudge?.()
   }
   visualSpectra() {
     if (!this.open) return {}
@@ -320,9 +381,15 @@ export class Conversation {
   visualLevels() {
     if (!this.open) return { input: 0, output: 0 }
     if (this.duplex) return this.duplex.meterLevels()
+    const inputLive = this.muted || this.changingMute || this.workflowReceipt
+      ? 0
+      : Math.max(this.level || 0, this.inputLevel?.() || 0)
+    const outputLive = this.player
+      ? this.player.sampleLevel()
+      : Math.max(this.outputLevel || 0, this.outputLevelRead?.() || 0)
     return {
-      input: this.muted || this.workflowReceipt ? 0 : this.level,
-      output: this.player ? this.player.sampleLevel() : this.outputLevel || 0,
+      input: inputLive,
+      output: outputLive,
     }
   }
   receive(e) {
@@ -470,7 +537,10 @@ export class Conversation {
     clearTimeout(this.setupTimer)
     clearInterval(this.meter)
     this.detachReply?.()
-    this.detachReply = this.inputSpectrum = this.outputSpectrum = null
+    this.inputMeter?.disconnect()
+    this.outputMeter?.disconnect()
+    this.inputMeter = this.outputMeter = null
+    this.detachReply = this.inputSpectrum = this.outputSpectrum = this.inputLevel = this.outputLevelRead = null
     if (this.direct) {
       clearTimeout(this.direct.timer)
       if (this.direct.raw !== this.media) this.direct.raw?.getTracks().forEach((t) => t.stop())

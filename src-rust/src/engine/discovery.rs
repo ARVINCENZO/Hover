@@ -9,7 +9,7 @@ pub(super) fn grok_prompt(goal: &str, voice: bool) -> Option<String> {
     static DELEGATE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?ix)^(?:",
-            r"(?:ask|tell)\ (?:the\ )?grok(?:\ (?:tab|on\ x))?\ (?:to\ )?",
+            r"(?:ask|tell)\ (?:the\ )?grok(?:\ (?:tab|on\ x))?\ (?:(?:to|for)\ )?",
             r"|use\ grok(?:\ on\ x)?\ to\ ",
             r")(?<prompt>.+)$"
         ))
@@ -19,7 +19,7 @@ pub(super) fn grok_prompt(goal: &str, voice: bool) -> Option<String> {
         Regex::new(concat!(
             r"(?ix)^(?:go\ (?:to|on|into|onto)|open(?:\ up)?|switch\ to|visit|pull\ up)\ ",
             r"(?:the\ )?grok(?:\ (?:tab|on\ x))?[,\s]+(?:(?:and|then)\ )+",
-            r"(?:(?:ask\ (?:it|grok)(?:\ to)?\ |(?:send|submit)\ (?:this|the)\ (?:prompt|question|request|message)[: ,]+)(?<prompt>.+)",
+            r"(?:(?:ask\ (?:it|grok)(?:\ (?:to|for))?\ |(?:send|submit)\ (?:this|the)\ (?:prompt|question|request|message)[: ,]+)(?<prompt>.+)",
             r"|(?<search>(?:search|find|research|look\ (?:for|up))\ .+))$"
         )).unwrap()
     });
@@ -31,10 +31,10 @@ pub(super) fn grok_prompt(goal: &str, voice: bool) -> Option<String> {
         LazyLock::new(|| Regex::new(r"(?i)^(?:(?:okay|ok|hey|so|yeah)[, ]+)*").unwrap());
     let normalized = LEAD.replace(&normalized, "");
     let normalized = crate::navigation::without_prefix(&normalized);
-    // Speech can hear "Grok tab" as "Brock tab". Only accept the
-    // homophone in a browser-qualified voice request.
+    // Speech can hear "Grok tab" as "Brock tab". Only accept the homophone
+    // when the request names a tab. "Tell Brock on X ..." is a person.
     static SPOKEN_TAB: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?<lead>(?:(?:ask|tell|use|open(?: up)?|go (?:to|on|into|onto)|switch to|visit|pull up) (?:the )?))brock(?<target> (?:tab|on x))\b").unwrap()
+        Regex::new(r"(?i)^(?<lead>(?:(?:ask|tell|use|open(?: up)?|go (?:to|on|into|onto)|switch to|visit|pull up) (?:the )?))brock(?<target> tab)\b").unwrap()
     });
     let normalized = if voice {
         SPOKEN_TAB.replace(&normalized, "${lead}Grok${target}")
@@ -65,7 +65,19 @@ pub(super) fn grok_prompt(goal: &str, voice: bool) -> Option<String> {
     (!prompt.is_empty()).then(|| prompt.to_owned())
 }
 
+/// A request to rank or compare posts, as opposed to handing Grok a prompt.
+pub(super) fn ranks_posts(goal: &str) -> bool {
+    static RANK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:rank|compare|most (?:liked|shared|viewed)|top (?:\d+|three|five|ten)? ?(?:posts?|tweets?)|which (?:post|tweet))\b").unwrap()
+    });
+    RANK.is_match(goal)
+}
+
 pub(super) fn x_task(goal: &str) -> bool {
+    // A plain "search X for ..." opens the site's own search page.
+    if crate::navigation::x_search(goal).is_some() {
+        return false;
+    }
     static NETWORK: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(?:on(?:to)? x|(?:search|visit|open|to|from|on|across) x|x\.com|x posts?|tweets?|twitter|grok)\b").unwrap()
     });
@@ -134,7 +146,21 @@ pub(super) fn web_task(goal: &str) -> bool {
         return true;
     }
     let q = crate::navigation::without_prefix(goal).to_lowercase();
-    [
+    // "Find the latest invoice in my Downloads folder" is about this
+    // computer. Only a request with nothing local in it goes to the web.
+    static LOCAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"\b(?:my|this|the|our) (?:downloads?|desktop|documents?|folders?|files?|inbox|mail|emails?|",
+            r"drive|computer|mac|pc|laptop|notes?|calendar|screen|page|tab|window|photos?|messages?|",
+            r"spreadsheet|sheet|slides?|doc|chat|thread|trash|clipboard)\b",
+            r"|\bin (?:finder|mail|notes|slack|gmail|outlook|drive|dropbox|photos|messages|excel|numbers|word|pages)\b"
+        ))
+        .unwrap()
+    });
+    let local = LOCAL.is_match(&q);
+    let starts = |words: &[&str]| words.iter().any(|w| q.starts_with(w));
+    // Explicit research wording always goes to the web.
+    if starts(&[
         "research ",
         "deep research ",
         "search the web ",
@@ -142,24 +168,22 @@ pub(super) fn web_task(goal: &str) -> bool {
         "look up online ",
         "scrape ",
         "use firecrawl ",
-        "find the latest ",
-        "look up the latest ",
-    ]
-    .iter()
-    .any(|s| q.starts_with(s))
-        || (["compare ", "find ", "look up ", "what ", "which "]
-            .iter()
-            .any(|s| q.starts_with(s))
-            && [
-                "with sources",
-                "with links",
-                "on the web",
-                "live prices",
-                "online",
-                "using firecrawl",
-            ]
-            .iter()
-            .any(|s| q.contains(s)))
+    ]) {
+        return true;
+    }
+    !local
+        && (starts(&["find the latest ", "look up the latest "])
+            || (starts(&["compare ", "find ", "look up ", "what ", "which "])
+                && [
+                    "with sources",
+                    "with links",
+                    "on the web",
+                    "live prices",
+                    "online",
+                    "using firecrawl",
+                ]
+                .iter()
+                .any(|s| q.contains(s))))
 }
 
 // The user sometimes wants a reading list exactly as fetched. No generative

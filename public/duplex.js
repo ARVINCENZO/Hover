@@ -47,17 +47,11 @@ export class Captions {
 
 function meter(context, stream) {
   const source = context.createMediaStreamSource(stream)
-  const { node: analyser, read } = speechAnalyser(context)
-  source.connect(analyser)
-  const frame = new Float32Array(analyser.fftSize)
+  const analyser = speechAnalyser(context, 6)
+  source.connect(analyser.node)
   return {
-    spectrum: read,
-    level() {
-      analyser.getFloatTimeDomainData(frame)
-      let sum = 0
-      for (const sample of frame) sum += sample * sample
-      return Math.min(1, Math.sqrt(sum / frame.length) * 6)
-    },
+    spectrum: analyser.read,
+    level: analyser.level,
     close() {
       source.disconnect()
       analyser.disconnect()

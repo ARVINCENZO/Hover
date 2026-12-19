@@ -1369,3 +1369,32 @@ async fn private_or_injected_feedback_blocks_even_when_the_control_disappears() 
 
 #[path = "loop/agent.rs"]
 mod agent;
+
+#[tokio::test]
+async fn connected_clients_cannot_reach_memory_however_the_request_is_capitalized() {
+    let lab = Lab::new(TestWindow::default(), 0, false);
+    for request in [
+        "remember the door code is 4411",
+        "Remember the door code is 4411",
+        "REMEMBER that the door code is 4411",
+        "Please remember the door code is 4411",
+        "recall door code",
+        "Recall door code",
+        "What did I tell you about the door code?",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (index, request) = request;
+        let error = lab
+            .rt
+            .run(format!("mcp-{index}"), request.into(), Origin::Mcp)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("Memory is local only") || error.contains("Desktop access is off"),
+            "{request}: {error}"
+        );
+    }
+}

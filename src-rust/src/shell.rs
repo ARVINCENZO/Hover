@@ -1298,7 +1298,28 @@ impl Desktop {
                 let which: Speech = serde_json::from_value(data["service"].clone())?;
                 let id = uuid::Uuid::parse_str(arg(&data, "id")?)?;
                 let v = self.voice.open_for(rt.clone(), which, id).await?;
+                let session_id = v["id"].as_str().unwrap_or_default().to_string();
                 rt.event("voice_state", json!({"active":true,"id":v["id"]}));
+                // The widget view owns the audio session and produces the meter
+                // readings, but it is hidden while the Voice workspace is open,
+                // and a hidden view's own timers are throttled to about one a
+                // second. Drive its sampling from here for the life of the call.
+                // The view ignores ticks that arrive faster than it samples, and
+                // the task ends by itself when this session is no longer current.
+                let ticker_app = app.clone();
+                let ticker_voice = self.voice.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut tick = tokio::time::interval(Duration::from_millis(28));
+                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    let payload = json!({"id": session_id});
+                    loop {
+                        tick.tick().await;
+                        if !ticker_voice.current(&session_id) {
+                            break;
+                        }
+                        send(&ticker_app, "widget", "voice_meter_tick", &payload);
+                    }
+                });
                 return Ok(v);
             }
             #[cfg(target_os = "macos")]
@@ -2033,6 +2054,25 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let state = win.state::<Desktop>();
+                // The Voice workspace hides the widget, which owns the call.
+                // Closing the Console must not leave a live call with every
+                // window hidden: bring the widget and its controls back.
+                if win.label() == "console"
+                    && state
+                        .voice_workspace_widget
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .is_some()
+                {
+                    show(win.app_handle(), "widget", false);
+                    send(
+                        win.app_handle(),
+                        "console",
+                        "voice_workspace_closed",
+                        &json!({}),
+                    );
+                }
                 if win.label() == "confirm" || win.label() == "widget" {
                     state.rt.stop();
                     state.voice.close();

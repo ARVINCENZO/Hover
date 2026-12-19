@@ -1501,3 +1501,101 @@ fn a_stand_in_pick_is_reviewed_or_refused_never_silently_trusted() {
         Verdict::Block(reason) if reason.contains("Decision 2 did not answer")
     ));
 }
+
+#[test]
+fn a_refusal_or_a_negated_request_never_takes_the_action_it_names() {
+    use reflexdesk::engine::preview::{preview, Context};
+    for (said, forbidden) in [
+        ("don't open Chrome", "navigation.launch"),
+        (
+            "do not close the tabs you just opened",
+            "browser.close_opened_tabs",
+        ),
+        ("don't save this workflow", "workflow.save"),
+        ("don't stop the task", "stop"),
+        ("please don't stop", "stop"),
+        ("never click Delete then click Save", "click.sequence"),
+        ("don't generate an image of a cat", "studio.generate_image"),
+        ("don't open all the links in new tabs", "browser.open_links"),
+        ("don't remember that my code is 4411", "memory.save"),
+        ("don't turn the volume down", "system.command"),
+        ("pause the music", "stop"),
+        ("cancel my subscription", "stop"),
+        ("stop the video and go back", "stop"),
+    ] {
+        for voice in [false, true] {
+            let seen = preview(
+                said,
+                Context {
+                    voice,
+                    fish_voice: true,
+                    ..Default::default()
+                },
+            );
+            assert_ne!(seen.route, forbidden, "{said} (voice {voice})");
+        }
+    }
+}
+
+#[test]
+fn wrapped_commands_reach_the_same_local_procedure_as_bare_ones() {
+    use reflexdesk::engine::preview::{preview, Context};
+    for (said, route, detail) in [
+        ("please stop", "stop", ""),
+        ("never mind cancel that", "stop", ""),
+        (
+            "Remember that my accountant's name is Priya.",
+            "memory.save",
+            "my accountant's name is Priya.",
+        ),
+        (
+            "what did I tell you about my locker",
+            "memory.recall",
+            "my locker",
+        ),
+        (
+            "Turn the volume down a bit",
+            "system.command",
+            "volume down",
+        ),
+        ("turn the volume up", "system.command", "volume up"),
+        ("set volume to 30", "system.command", "volume 30"),
+        ("Dark mode please", "system.command", "dark mode on"),
+        ("Snap this window to the left", "window.procedure", ""),
+        (
+            "Search Twitter for posts about the Raptors game",
+            "navigation.launch",
+            "",
+        ),
+        (
+            "Ask Grok to find trending threads about local-first software",
+            "grok.handoff",
+            "find trending threads about local-first software",
+        ),
+        ("label this email as urgent", "lane.model", ""),
+        ("mute my mic", "lane.model", ""),
+    ] {
+        let seen = preview(said, Context::default());
+        assert_eq!(seen.route, route, "{said}");
+        if !detail.is_empty() {
+            assert_eq!(seen.detail, detail, "{said}");
+        }
+    }
+    // The spoken homophone only applies to a tab, never to a person.
+    let voice = Context {
+        voice: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        preview(
+            "go to the brock tab and ask it for three dinner ideas",
+            voice
+        )
+        .detail,
+        "three dinner ideas"
+    );
+    assert_ne!(
+        preview("tell Brock on X I'm running late", voice).route,
+        "grok.handoff"
+    );
+}

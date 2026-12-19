@@ -41,6 +41,88 @@ pub(crate) fn is_browser_link_batch(goal: &str) -> bool {
     post_tabs::requested(goal).is_some()
 }
 
+/// A request to stop the current task. Exact after the conversational
+/// wrapping is removed, so "please stop" stops and "pause the music" does not.
+pub(crate) fn stop_request(goal: &str) -> bool {
+    matches!(
+        crate::utterance::core(goal).to_lowercase().as_str(),
+        "stop"
+            | "cancel"
+            | "pause"
+            | "abort"
+            | "halt"
+            | "stop it"
+            | "stop that"
+            | "stop this"
+            | "cancel it"
+            | "cancel that"
+            | "cancel this"
+            | "stop everything"
+            | "cancel everything"
+            | "stop the task"
+            | "cancel the task"
+    )
+}
+
+/// Local memory commands. `Some((true, text))` saves, `Some((false, query))`
+/// recalls. Case and lead-ins do not matter. "Remember how you did that" is a
+/// workflow command and is handled before this.
+pub(crate) fn memory_command(goal: &str) -> Option<(bool, &str)> {
+    static RECALL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:recall|what did i (?:tell|say to) you about|what do you (?:remember|know) about|",
+            r"do you remember(?: what i (?:said|told you) about)?|remind me (?:what i said )?about)\s+(?P<q>.+)$"
+        ))
+        .unwrap()
+    });
+    let text = crate::utterance::lead(goal);
+    let head = text.get(..9).unwrap_or_default();
+    if head.eq_ignore_ascii_case("remember ") {
+        let rest = text[9..].trim_start();
+        let rest = if rest
+            .get(..5)
+            .is_some_and(|w| w.eq_ignore_ascii_case("that "))
+        {
+            rest[5..].trim_start()
+        } else {
+            rest
+        };
+        return (!rest.is_empty()).then_some((true, rest));
+    }
+    let found = RECALL.captures(text)?;
+    let query = found
+        .name("q")?
+        .as_str()
+        .trim_end_matches(['?', '.', '!'])
+        .trim();
+    (!query.is_empty()).then_some((false, query))
+}
+
+/// The on-screen caption helper used for recordings: "label Step one".
+/// A sentence about labelling something ("label this email as urgent") is
+/// ordinary work and is not a caption.
+pub(crate) fn caption_command(goal: &str) -> Option<&str> {
+    let text = goal.strip_prefix("label ")?;
+    let first = text.split_whitespace().next()?.to_ascii_lowercase();
+    (!matches!(
+        first.as_str(),
+        "this"
+            | "that"
+            | "the"
+            | "my"
+            | "these"
+            | "those"
+            | "all"
+            | "every"
+            | "each"
+            | "it"
+            | "them"
+            | "a"
+            | "an"
+    ))
+    .then_some(text)
+}
+
 fn review_expiry() -> i64 {
     (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
         + REVIEW_TTL as i64 * 1000
@@ -477,7 +559,7 @@ fn needs_initial_screen(goal: &str, planning: &PlanningContext) -> bool {
 // writing action when the user identified somewhere to put the text.
 fn writing_request(goal: &str) -> Option<Lane> {
     static PLACE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?i)\b(?:in|into|on|to) (?:the |this |my |a |current |active |selected |open |new )*(?:field|box|search bar|text ?area|address bar|editor|document|file|window|app|screen|apple notes|notes|textedit|notepad|google docs|word|pages|gmail|slack|mail|chat box)\b|\b(?:here|at the cursor|where the cursor is)\b|\b(?:and|then) (?:click|paste|type|press|send|save|post|publish|open|submit)\b").unwrap()
+        regex::Regex::new(r"(?i)\b(?:in|into|on|to) (?:the |this |my |a |current |active |selected |open |new )*(?:field|box|search bar|text ?area|address bar|editor|document|doc|file|window|app|screen|apple notes|notes?|textedit|notepad|google docs|word|pages|gmail|slack|mail|e-?mail|message|thread|comment|post|form|cell|slide|chat box|chat)\b|\b(?:here|at the cursor|where the cursor is)\b|\b(?:and|then) (?:click|paste|type|press|send|save|post|publish|open|submit)\b").unwrap()
     });
     let lower = crate::navigation::without_prefix(goal).to_lowercase();
     if !["write ", "rewrite ", "draft ", "compose "]
@@ -517,6 +599,10 @@ fn looks_like_desktop_nav(goal: &str) -> bool {
         "go to ",
         "go open ",
         "go onto ",
+        "pull up ",
+        "bring up ",
+        "switch to ",
+        "switch over to ",
         "navigate to ",
         "visit ",
         "watch ",
@@ -578,6 +664,17 @@ fn looks_like_image_request(goal: &str) -> bool {
         "poster",
         "artwork",
         "infographic",
+        "a logo",
+        "logo for",
+        "illustration",
+        "a banner",
+        "wallpaper",
+        "a sticker",
+        "a drawing",
+        "a sketch",
+        "cover art",
+        "an avatar",
+        "an icon",
         "studio asset",
         "studio image",
     ]
@@ -636,7 +733,7 @@ pub(crate) fn local_route(goal: &str) -> Option<(Lane, bool)> {
 
 /// Keyword lane used only when Decision 2 is unavailable and no local rule matched.
 pub(crate) fn keyword_route(goal: &str) -> (Lane, bool) {
-    let q = goal.to_lowercase();
+    let q = crate::utterance::lead(goal).to_lowercase();
     let lane = if [
         "search the web",
         "scrape ",
@@ -676,6 +773,63 @@ pub(crate) fn keyword_route(goal: &str) -> (Lane, bool) {
         "read ",
         "find ",
         "can you click ",
+        // Imperatives that act on what is in front of the user.
+        "create ",
+        "make a new ",
+        "add ",
+        "new ",
+        "rename ",
+        "delete ",
+        "remove ",
+        "copy ",
+        "cut ",
+        "duplicate ",
+        "resize ",
+        "zoom ",
+        "minimize ",
+        "maximize ",
+        "hide ",
+        "quit ",
+        "save ",
+        "print ",
+        "export ",
+        "import ",
+        "download ",
+        "upload ",
+        "attach ",
+        "fill ",
+        "check ",
+        "uncheck ",
+        "toggle ",
+        "enable ",
+        "disable ",
+        "turn ",
+        "set ",
+        "choose ",
+        "pick ",
+        "sort ",
+        "filter ",
+        "play ",
+        "pause ",
+        "resume ",
+        "skip ",
+        "mute ",
+        "unmute ",
+        "buy ",
+        "order ",
+        "book ",
+        "reply ",
+        "forward ",
+        "archive ",
+        "sign ",
+        "log ",
+        "pull up ",
+        "bring up ",
+        "label ",
+        "tag ",
+        "star ",
+        "flag ",
+        "pin ",
     ]
     .iter()
     .any(|w| q.starts_with(w))
@@ -696,6 +850,13 @@ pub(crate) fn keyword_route(goal: &str) -> (Lane, bool) {
             "open ",
             "go on ",
             "go to ",
+            "create ",
+            "write ",
+            "reply ",
+            "fill ",
+            "book ",
+            "buy ",
+            "order ",
         ]
         .iter()
         .any(|v| q.contains(v)),
@@ -1430,7 +1591,7 @@ impl Runtime {
             Some(workflow::Command::Use { request, .. }) => *request,
             _ => request,
         };
-        if direct.is_none() && matches!(goal.to_lowercase().as_str(), "stop" | "cancel" | "pause") {
+        if direct.is_none() && stop_request(goal) {
             if origin == Origin::Mcp {
                 self.stop();
             } else {
@@ -1470,14 +1631,17 @@ impl Runtime {
         } else {
             None
         };
+        // A prompt the user hands to Grok by name is sent as written. The
+        // post-ranking research job runs only when ranking is what was asked.
+        let delegated = (thread_prompt.is_none() && direct.is_none() && origin != Origin::Mcp)
+            .then(|| discovery::grok_prompt(goal, origin == Origin::Voice))
+            .flatten();
         let x_search = thread_prompt.is_none()
             && direct.is_none()
             && origin != Origin::Mcp
-            && discovery::x_task(goal);
-        let grok_prompt =
-            (thread_prompt.is_none() && direct.is_none() && origin != Origin::Mcp && !x_search)
-                .then(|| discovery::grok_prompt(goal, origin == Origin::Voice))
-                .flatten();
+            && discovery::x_task(goal)
+            && (delegated.is_none() || discovery::ranks_posts(goal));
+        let grok_prompt = if x_search { None } else { delegated };
         let resume_grok = x_search
             && cfg!(target_os = "macos")
             && goal.to_lowercase().contains("this grok reply");
@@ -2143,18 +2307,12 @@ impl Run<'_> {
         }
         if self.origin == Origin::Mcp {
             ensure!(c.p.screen, "Desktop access is off for connected clients");
-            ensure!(
-                !goal.starts_with("remember ") && !goal.starts_with("recall "),
-                "Memory is local only"
-            );
+            ensure!(memory_command(goal).is_none(), "Memory is local only");
         }
-        if let Some(text) = goal.strip_prefix("remember ") {
-            return engine.memory(true, text).await;
+        if let Some((save, text)) = memory_command(goal) {
+            return engine.memory(save, text).await;
         }
-        if let Some(text) = goal.strip_prefix("recall ") {
-            return engine.memory(false, text).await;
-        }
-        if let Some(text) = goal.strip_prefix("label ") {
+        if let Some(text) = caption_command(goal) {
             ensure!(self.origin == Origin::Local, "Local command only");
             engine.event("label", json!({"message":short(text,80)}));
             return Ok(json!({"message":"Label shown"}));
@@ -2188,7 +2346,7 @@ impl Run<'_> {
                     engine.device.clone(),
                     engine.lock.clone(),
                     self.ticket,
-                    crate::controls::command(goal).to_string(),
+                    crate::controls::system_canonical(goal).unwrap_or_default(),
                 );
                 let done = tokio::task::spawn_blocking(move || {
                     ensure!(lock.live(t), "System command stopped");
@@ -2316,7 +2474,20 @@ impl Run<'_> {
             if let Some(result) = self.open_on_display(c, goal).await? {
                 return Ok(result);
             }
-            if let Some(control) = crate::controls::Control::from_request(goal) {
+            // A Studio edit applies when the request names the Studio or an
+            // image, or the conversation was just working on one. "Add a
+            // title to this slide" is work for the app in front.
+            let on_studio = crate::controls::names_studio(goal)
+                || self
+                    .planning
+                    .prior_turns
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .any(|turn| turn["kind"] == "studio");
+            if let Some(control) = crate::controls::Control::from_request(goal)
+                .filter(|control| !control.edits_image() || on_studio)
+            {
                 engine.lock.hands_off(self.ticket);
                 self.ready().await?;
                 if let crate::controls::Control::PrepareImage {

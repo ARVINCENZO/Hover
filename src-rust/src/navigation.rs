@@ -229,7 +229,7 @@ pub fn requested_browser(goal: &str) -> Option<&'static str> {
 }
 
 static OPEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:(?:go )?open(?: up)?|go (?:to|on|onto)|visit|navigate to|launch|bring up|switch to|focus|show me|start) (?:the )?(.+)$").unwrap()
+    Regex::new(r"(?i)^(?:(?:go )?open(?: up)?|go (?:to|on|onto)|visit|navigate to|launch|bring up|pull up|switch (?:over )?to|focus|show me|start) (?:the )?(.+)$").unwrap()
 });
 static PREFIX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:(?:(?:can|could|would) you |please |go ahead and |go (?:(?:ahead|out) and )?please |go and )+)").unwrap()
@@ -385,10 +385,43 @@ pub(crate) fn visible_results(document: &str, app: &str) -> Option<Navigation> {
     Some(nav)
 }
 
+/// "Search Twitter for the Raptors game" opens the site's own search. It is
+/// a navigation, not a research job: nothing is typed into an assistant and
+/// nothing is ranked.
+pub(crate) fn x_search(input: &str) -> Option<Navigation> {
+    static SEARCH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?i)^(?:search|look)(?: on| up on)? (?:twitter|x|x\.com)(?: for)?(?: posts?| tweets?)?(?: about| on| for)? (?<a>.+)$",
+            r"|^search (?:for )?(?<b>.+) on (?:twitter|x|x\.com)$"
+        ))
+        .unwrap()
+    });
+    static RESEARCH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:rank|compare|summari[sz]e|trending|viral|most (?:liked|shared|viewed)|popular|best|top (?:(?:\d+|three|five|ten) )?(?:posts?|tweets?|threads?)|top (?:\d+|three|five|ten)|then|and (?:click|open|reply|like|send|tell|give|show))\b").unwrap()
+    });
+    let text = crate::utterance::core(input);
+    if text.contains(['\r', '\n']) || RESEARCH.is_match(text) {
+        return None;
+    }
+    let found = SEARCH.captures(text)?;
+    let terms = found.name("a").or_else(|| found.name("b"))?.as_str().trim();
+    if terms.is_empty() || terms.len() > 200 {
+        return None;
+    }
+    let mut url = Url::parse("https://x.com/search").ok()?;
+    url.query_pairs_mut().append_pair("q", terms);
+    let mut nav = Navigation::web(url.as_str(), requested_browser(input));
+    nav.label = format!("X search for {terms}");
+    Some(nav)
+}
+
 pub fn parse(input: &str) -> Option<Navigation> {
     let trimmed = input.trim().trim_end_matches(['.', '!']);
     if trimmed.contains(['\r', '\n']) {
         return None;
+    }
+    if let Some(search) = x_search(trimmed) {
+        return Some(search);
     }
     let mut q = without_prefix(trimmed).into_owned();
     if !q.contains("://") && !q.contains('?') {
