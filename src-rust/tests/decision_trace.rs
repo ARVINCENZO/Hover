@@ -85,6 +85,23 @@ async fn decisions(State(lab): State<Lab>, Json(body): Json<Value>) -> impl Into
     }
     let questions = &body["questions"];
     let usage = json!({"total_input_tokens":2000,"total_output_tokens":0});
+    if questions["intent"].is_object() {
+        // The intent classifier. The answer depends on the words, as it would.
+        let said = body["input"].to_string().to_lowercase();
+        let (intent, confidence) = if said.contains("quieter") {
+            ("volume_down", 0.97)
+        } else if said.contains("enough") {
+            // A plausible but unsure reading of "that's enough for now".
+            ("stop_current_task", 0.62)
+        } else {
+            ("conversation", 0.95)
+        };
+        return Json(json!({"answers":{
+            "intent":{"type":"choice","choice":intent,"confidence":confidence,
+                "probabilities":{intent:confidence,"desktop_action":1.0 - confidence}},
+            "needs_frontier_plan": noul(0.1)},"usage":usage}))
+        .into_response();
+    }
     if questions["execution_lane"].is_object() {
         return Json(json!({"answers":{
             "execution_lane":{"type":"choice","choice":"desktop_reflex","confidence":0.97,
@@ -230,6 +247,10 @@ impl DesktopDriver for Desk {
             });
         }
         Ok(frame)
+    }
+    fn system_command(&self, command: &str) -> Result<Option<String>> {
+        self.lab.note(&format!("system {command}"));
+        Ok(Some("Done.".into()))
     }
     fn dispatch(
         &self,
@@ -423,4 +444,51 @@ async fn decision_two_is_asked_before_every_click_and_failures_never_weaken_revi
     assert!(reply["trace"]["skipped"]
         .to_string()
         .contains("local procedure status"));
+
+    // C9. A request no local rule recognizes is classified by Decision 2 and
+    // then handled by the existing local procedure. The execution model is
+    // not asked, and the trace says what happened.
+    lab.reset(Decisions::Normal);
+    let reply = run(
+        runtime(Mode::Drive, true),
+        "c9",
+        "honestly this is way too loud I need it quieter",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(lab.count("system volume down"), 1);
+    assert_eq!(lab.count("executor"), 0);
+    assert_eq!(reply["route"], "system.command");
+    assert_eq!(reply["trace"]["decision_for"][0], "intent");
+    assert!(reply["trace"]["skipped"]
+        .to_string()
+        .contains("volume_down"));
+
+    // An unsure reading never stops work or rewrites the request.
+    lab.reset(Decisions::Normal);
+    let rt = runtime(Mode::Drive, true);
+    let job = run(rt.clone(), "c9b", "that's probably enough for now I think");
+    while !job.is_finished() {
+        if let Some(card) = rt.card() {
+            let _ = rt.respond(&card.nonce, false);
+        }
+        sleep(Duration::from_millis(5)).await;
+    }
+    let outcome = job.await.unwrap();
+    assert!(
+        !outcome.as_ref().is_ok_and(|v| v["message"] == "Stopped"),
+        "a 0.62 reading must not be treated as a stop request"
+    );
+
+    // With Decision 2 off the classifier is not asked at all.
+    lab.reset(Decisions::Normal);
+    let _ = run(
+        runtime(Mode::Drive, false),
+        "c9c",
+        "honestly this is way too loud I need it quieter",
+    )
+    .await;
+    assert_eq!(lab.count("decision"), 0);
+    assert_eq!(lab.count("system volume down"), 0);
 }

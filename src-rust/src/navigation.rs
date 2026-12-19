@@ -248,7 +248,7 @@ static GOOGLE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(crate) fn without_prefix(input: &str) -> std::borrow::Cow<'_, str> {
-    PREFIX.replace(input.trim(), "")
+    PREFIX.replace(crate::utterance::lead(input), "")
 }
 
 // Separate requests for a recommendation from literal search commands.
@@ -416,7 +416,7 @@ pub(crate) fn x_search(input: &str) -> Option<Navigation> {
 }
 
 pub fn parse(input: &str) -> Option<Navigation> {
-    let trimmed = input.trim().trim_end_matches(['.', '!']);
+    let trimmed = crate::utterance::tail(input.trim().trim_end_matches(['.', '!']));
     if trimmed.contains(['\r', '\n']) {
         return None;
     }

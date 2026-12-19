@@ -79,6 +79,19 @@ pub(crate) fn memory_command(goal: &str) -> Option<(bool, &str)> {
     let head = text.get(..9).unwrap_or_default();
     if head.eq_ignore_ascii_case("remember ") {
         let rest = text[9..].trim_start();
+        // "Remember when ...", "remember how you did that" and similar are
+        // reminiscence or workflow requests. Leave them to the classifier.
+        let first = rest
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(
+            first.as_str(),
+            "how" | "when" | "where" | "why" | "what" | "who" | "if" | "whether" | "back"
+        ) {
+            return None;
+        }
         let rest = if rest
             .get(..5)
             .is_some_and(|w| w.eq_ignore_ascii_case("that "))
@@ -121,6 +134,126 @@ pub(crate) fn caption_command(goal: &str) -> Option<&str> {
             | "an"
     ))
     .then_some(text)
+}
+
+/// What the intent classifier made of a request no local rule matched.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Understood {
+    /// The request restated in the spelling a local procedure accepts.
+    pub canonical: Option<String>,
+    /// A lane, when the request is not a local procedure.
+    pub lane: Option<(Lane, bool)>,
+    pub intent: String,
+    pub confidence: f64,
+}
+
+/// Map a classified intent to an existing local procedure or lane. Arguments
+/// (a name, a number, a count) are read from the user's own words. When one
+/// is needed and cannot be found, nothing is rewritten and the ordinary
+/// planner handles the request.
+pub fn understand(intent: &str, confidence: f64, plan: bool, said: &str) -> Understood {
+    use std::sync::LazyLock;
+    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)\b(?:call(?:ed)?|name[d]?|titled|as) (?:it |that |this )?["“']?([^"”']{2,60}?)["”']?[.!?]*$"#).unwrap()
+    });
+    static NUMBER: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\b([0-9]{1,3})\b").unwrap());
+    static COUNT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:first|top) ([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+        )
+        .unwrap()
+    });
+    static GROK: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^.*?\bgrok\b(?: on x| tab| chat)?[,:]?\s+(?:to |for |about |this[,:]? |that[,:]? )?(.+)$").unwrap()
+    });
+    static REMEMBER: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(?:remember|note|keep in mind|don't forget|make a note)(?: that| of| down)?[,: ]+(.+)$").unwrap()
+    });
+    let text = crate::utterance::core(said);
+    let lower = text.to_lowercase();
+    let mut out = Understood {
+        intent: intent.to_owned(),
+        confidence,
+        ..Default::default()
+    };
+    // A rewrite acts without a planner, so it needs a confident answer.
+    // Stopping work on a misreading would be the worst mistake, so it needs more.
+    let sure = confidence
+        >= if intent == "stop_current_task" {
+            0.9
+        } else {
+            0.8
+        };
+    let fixed = |command: &str| Some(command.to_owned());
+    let canonical = match intent {
+        _ if !sure => None,
+        "stop_current_task" => fixed("stop"),
+        "list_workflows" => fixed("list saved workflows"),
+        "save_workflow" => match NAME.captures(text).map(|m| m[1].trim().to_owned()) {
+            // "save it as a workflow" names nothing.
+            Some(name) if !name.to_lowercase().contains("workflow") => {
+                Some(format!("save this workflow as {name}"))
+            }
+            _ => fixed("save this workflow"),
+        },
+        "remember_fact" => REMEMBER
+            .captures(text)
+            .map(|m| format!("remember {}", m[1].trim())),
+        "recall_fact" => Some(format!("recall {}", text.trim_end_matches('?'))),
+        "volume_up" => fixed("volume up"),
+        "volume_down" => fixed("volume down"),
+        "mute_sound" => fixed("mute"),
+        "unmute_sound" => fixed("unmute"),
+        "set_volume_level" => NUMBER
+            .captures(&lower)
+            .and_then(|m| m[1].parse::<u32>().ok())
+            .filter(|n| *n <= 100)
+            .map(|n| format!("volume {n}")),
+        "dark_mode" => fixed("dark mode on"),
+        "light_mode" => fixed("dark mode off"),
+        "tile_window_left" => fixed("tile left"),
+        "tile_window_right" => fixed("tile right"),
+        "maximize_window" => fixed("maximize"),
+        "close_opened_tabs" => fixed("close the tabs you just opened"),
+        "open_listed_links" => {
+            let amount = COUNT
+                .captures(&lower)
+                .map_or("all the".to_owned(), |m| format!("the first {}", &m[1]));
+            let place = if lower.contains("window") {
+                "windows"
+            } else {
+                "tabs"
+            };
+            Some(format!("open {amount} links in new {place}"))
+        }
+        "ask_about_screen" => Some(format!("Describe this window and answer: {text}")),
+        "generate_image" => Some(format!("Generate an image: {text}")),
+        "image_warmer" => fixed("make the image warmer"),
+        "image_cooler" => fixed("make the image cooler"),
+        "image_brighter" => fixed("make the image brighter"),
+        "image_darker" => fixed("make the image darker"),
+        "web_research" => Some(format!("research {text}")),
+        // Only the words after the hand-off phrase are the prompt.
+        "ask_grok" => GROK
+            .captures(text)
+            .map(|m| m[1].trim().to_owned())
+            .filter(|prompt| prompt.split_whitespace().count() >= 2)
+            .map(|prompt| format!("Ask Grok {prompt}")),
+        _ => None,
+    };
+    out.lane = match intent {
+        _ if canonical.is_some() => None,
+        "desktop_action" => Some((Lane::DesktopReflex, plan)),
+        "conversation" => Some((Lane::VoiceAnswerOnly, false)),
+        "code_help" => Some((Lane::CodingAgentHandoff, false)),
+        // A procedure intent whose argument was not found, or an answer that
+        // was not confident enough: let the planner work from the screen.
+        _ if confidence >= 0.5 => Some((Lane::DesktopReflex, true)),
+        _ => None,
+    };
+    out.canonical = canonical;
+    out
 }
 
 fn review_expiry() -> i64 {
@@ -242,6 +375,16 @@ pub trait Brain: Send + Sync {
             providers::generate(c.http, c.k, c.p, prompt, None, true),
         )
         .await
+    }
+    /// Classify a request that no local rule matched. `None` means no
+    /// classifier is available and the ordinary router decides.
+    async fn understand(
+        &self,
+        _ctx: &Session<'_>,
+        _goal: &str,
+        _planning: &PlanningContext,
+    ) -> Option<Understood> {
+        None
     }
     async fn route(
         &self,
@@ -465,7 +608,7 @@ fn small_talk(text: &str) -> bool {
             r"^(?:(?:hi|hey|hello|yo|howdy)(?: there| hover)?[,! ]*)?",
             r"(?:good (?:morning|afternoon|evening|night)|how are you(?: doing)?(?: today)?|",
             r"how(?:'s|’s| is) it going|what(?:'s|’s| is) up|thanks(?: a lot)?|",
-            r"thank you(?: so much| very much)?)?[.!? ]*$"
+            r"thank you(?: so much| very much)?)?(?: today| tonight| man| buddy| friend| there)?[.!? ]*$"
         ))
         .unwrap()
     });
@@ -534,7 +677,12 @@ fn needs_initial_screen(goal: &str, planning: &PlanningContext) -> bool {
                 "why" | "tell me more" | "what do you mean" | "can you elaborate"
             )
     });
-    if chat || small_talk(&text) || discovery::web_task(goal) || looks_like_image_request(goal) {
+    if chat
+        || planning.conversation
+        || small_talk(&text)
+        || discovery::web_task(goal)
+        || looks_like_image_request(goal)
+    {
         return false;
     }
     // An explanation or a writing request that points at nothing on screen
@@ -680,7 +828,12 @@ fn looks_like_image_request(goal: &str) -> bool {
     ]
     .iter()
     .any(|v| q.contains(v));
-    wants_create && image_word && !crate::controls::image_instructions(q)
+    // "Make the image warmer" edits the image that exists. Only a request
+    // for a new one starts a paid generation.
+    static EXISTING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:make|render|design|draw) (?:the|this|that|my|our|its|current) (?:\w+ )?(?:image|picture|photo|infographic|thumbnail|poster|logo|artwork|colou?rs?)\b").unwrap()
+    });
+    wants_create && image_word && !EXISTING.is_match(q) && !crate::controls::image_instructions(q)
 }
 
 /// Rules that settle a lane locally, before any model is asked.
@@ -866,6 +1019,34 @@ pub(crate) fn keyword_route(goal: &str) -> (Lane, bool) {
 pub struct Network;
 #[async_trait]
 impl Brain for Network {
+    async fn understand(
+        &self,
+        c: &Session<'_>,
+        goal: &str,
+        planning: &PlanningContext,
+    ) -> Option<Understood> {
+        if !c.decides("intent") {
+            return None;
+        }
+        let request = decision::intent_request(&c.k.redactor.display(goal), planning);
+        let reply = tokio::time::timeout(
+            Duration::from_millis(2200),
+            decision::send(c.http, c.k, "intent", request),
+        )
+        .await;
+        let Ok(Ok(reply)) = reply else {
+            if reply.is_err() {
+                crate::trace::fallback("intent", "no answer within 2.2 s");
+            }
+            return None;
+        };
+        let Ok((intent, confidence, plan, usage)) = decision::intent_answer(&reply) else {
+            crate::trace::fallback("intent", "malformed reply");
+            return None;
+        };
+        let _ = c.record(&usage);
+        Some(understand(&intent, confidence, plan, goal))
+    }
     async fn next_target(
         &self,
         c: &Session<'_>,
@@ -932,6 +1113,9 @@ impl Brain for Network {
             crate::trace::skip("route", "explicit desktop verb");
             return Ok((Lane::DesktopReflex, true));
         }
+        if let Some(route) = planning.routed {
+            return Ok(route);
+        }
         if plain_question(goal) {
             crate::trace::skip("route", "plain question");
             return Ok((Lane::VoiceAnswerOnly, false));
@@ -974,6 +1158,10 @@ impl Brain for Network {
     ) -> Result<(Lane, bool)> {
         if let Some(route) = local_route(goal) {
             crate::trace::skip("route", "local rule");
+            return Ok(route);
+        }
+        if let Some(route) = planning.routed {
+            // The intent classifier already answered for this request.
             return Ok(route);
         }
         if c.decides("route") {
@@ -1577,7 +1765,53 @@ impl Runtime {
             id.len() <= 100 && !id.is_empty() && goal.len() <= 4096 && !goal.trim().is_empty(),
             "Enter a short goal"
         );
-        let request = goal.trim();
+        let said = goal.trim();
+        let trace = Arc::new(crate::trace::Trace::default());
+        // When no local rule recognizes the wording, ask the intent
+        // classifier what the request is. A confident answer is restated in
+        // the spelling a local procedure accepts and handled exactly as if
+        // the user had typed that. Nothing new can be done this way.
+        let first_look = preview::preview(
+            said,
+            preview::Context {
+                voice: origin == Origin::Voice,
+                ..Default::default()
+            },
+        );
+        // No local rule chose anything at all.
+        let unmatched = first_look.route == "lane.model";
+        // A lane is a general bucket ("answer", "desktop work"), not a
+        // procedure. The classifier may still recognize a specific local
+        // procedure in such a request. An explicit "click X" goes straight
+        // through: it is latency-sensitive and needs no interpretation.
+        let lane_bound =
+            first_look.route.starts_with("lane.") && first_look.route != "lane.desktop.click";
+        let understood = if direct.is_none() && origin != Origin::Mcp && lane_bound {
+            let (keys, prefs) = (self.secrets(), self.preferences());
+            let session = Session {
+                http: &self.http,
+                k: &keys,
+                p: &prefs,
+                store: &self.store,
+            };
+            let context = PlanningContext {
+                prior_turns: chat
+                    .map(|chat| chat.lock().unwrap().turns.iter().cloned().collect())
+                    .unwrap_or_default(),
+                ..Default::default()
+            };
+            crate::trace::scope(
+                trace.clone(),
+                Box::pin(self.brain.understand(&session, said, &context)),
+            )
+            .await
+        } else {
+            None
+        };
+        let request = understood
+            .as_ref()
+            .and_then(|u| u.canonical.as_deref())
+            .unwrap_or(said);
         let workflow_command = if chat.is_some() && direct.is_none() {
             workflow::command(request)
         } else {
@@ -1605,7 +1839,7 @@ impl Runtime {
         let _session = self.session()?;
         let k = self.secrets();
         ensure!(
-            !k.redactor.secret(request),
+            !k.redactor.secret(said),
             "Remove sensitive values from the task"
         );
         let selected_workflow = if let Some(workflow::Command::Use { name, .. }) = &workflow_command
@@ -1719,6 +1953,15 @@ impl Runtime {
             saved_workflow: selected_workflow
                 .as_ref()
                 .map(|saved| saved.planner_hint(&k.redactor)),
+            // A lane from the classifier is used only when no local rule
+            // chose one. Rules keep their say over lanes.
+            routed: understood
+                .as_ref()
+                .filter(|_| unmatched)
+                .and_then(|u| u.lane),
+            conversation: understood
+                .as_ref()
+                .is_some_and(|u| u.intent == "conversation" && u.confidence >= 0.9),
         };
         let mut job = Run {
             engine: self,
@@ -1807,7 +2050,6 @@ impl Runtime {
                 json!({"req_id":job.id,"goal":k.redactor.display(goal),"desktop":desktop,"widget":widget}),
             );
         }
-        let trace = Arc::new(crate::trace::Trace::default());
         let seen = preview::preview(
             goal,
             preview::Context {
@@ -1820,7 +2062,12 @@ impl Runtime {
         let mut output = crate::trace::scope(trace.clone(), Box::pin(async { tokio::select! {biased;
             _=self.cancelled(ticket)=>Err(anyhow::anyhow!("Stopped")),
             result=async {
-                if seen.deterministic && direct.is_none() {
+                if let Some(u) = understood.as_ref().filter(|u| u.canonical.is_some()) {
+                    crate::trace::skip(
+                        "route",
+                        &format!("Decision 2 read this as {}, handled by local procedure {}", u.intent, seen.route),
+                    );
+                } else if seen.deterministic && direct.is_none() {
                     // No model chooses this route. Say so instead of implying one did.
                     crate::trace::skip("route", &format!("local procedure {}", seen.route));
                 }
@@ -1984,7 +2231,7 @@ impl Runtime {
             } else {
                 k.redactor.display(&text)
             };
-            let request = k.redactor.display(request);
+            let request = k.redactor.display(said);
             let turn = json!({"id":job.id,"goal":request,"text":short(&saved,6000),
                 "at":time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?,
                 "error":output.is_err(),"via":k.redactor.display(&job.via),"trace":record,"route":seen.route});

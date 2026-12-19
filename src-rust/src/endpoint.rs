@@ -137,15 +137,32 @@ impl<'a> Target<'a> {
         image: Option<&str>,
         structured: bool,
     ) -> Result<String> {
-        let (path, mut body) = self.encode(text, image, structured);
-        if self.local && structured {
-            if self.protocol == Protocol::Ollama {
-                body["options"]["temperature"] = json!(0);
-            } else {
-                body["temperature"] = json!(0);
+        let build = |image: Option<&str>| {
+            let (path, mut body) = self.encode(text, image, structured);
+            if self.local && structured {
+                if self.protocol == Protocol::Ollama {
+                    body["options"]["temperature"] = json!(0);
+                } else {
+                    body["temperature"] = json!(0);
+                }
             }
+            (path, body)
+        };
+        let (path, body) = build(image);
+        match self.post(http, path, body).await {
+            // A text-only model rejects a request that carries a screenshot.
+            // The window's text description is still in the prompt, so ask
+            // again without the picture instead of failing the step.
+            Err(error) if image.is_some() && error.to_string().contains(" 400 ") => {
+                crate::trace::fallback(
+                    "model",
+                    "this model rejected the screenshot, asked again with text only",
+                );
+                let (path, body) = build(None);
+                self.post(http, path, body).await
+            }
+            other => other,
         }
-        self.post(http, path, body).await
     }
     pub(crate) async fn button_plan(&self, http: &Client, prompt: &str) -> Result<String> {
         ensure!(self.local, "Local planner required");
@@ -195,6 +212,12 @@ impl<'a> Target<'a> {
         match self.protocol {
             Protocol::Chat => {
                 let content = if let Some(jpeg) = image {
+                    // The thinking switch is part of the text, so keep it with an image too.
+                    let text = if suppress_thinking {
+                        format!("{text}\n/no_think")
+                    } else {
+                        text.to_owned()
+                    };
                     json!([{"type":"text","text":text},{"type":"image_url","image_url":{"url":uri(jpeg)}}])
                 } else if suppress_thinking {
                     json!(format!("{text}\n/no_think"))
@@ -320,6 +343,10 @@ impl Protocol {
             Self::Chat | Self::Ollama => {
                 let message = if self == Self::Chat {
                     let first = &data["choices"][0];
+                    ensure!(
+                        first["finish_reason"] != "length",
+                        "The model ran out of output room before answering. Reasoning models need a larger budget: choose a faster model for desktop steps."
+                    );
                     ensure!(
                         first["finish_reason"].is_null()
                             || matches!(

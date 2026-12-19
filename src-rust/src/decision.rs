@@ -123,6 +123,70 @@ pub fn build(f: &Frame, s: &Step, prev: Option<&str>) -> Result<Value> {
         "action_confidence_rubric":{"type":"score","instructions":"How clear is the match between requested_step and a control or completed outcome?","criteria":["No match, or the wrong window is in front","Several plausible matches","One unambiguous match"]}
     }}))
 }
+/// What a free-form request means, as one of a fixed set of intents. Local
+/// rules match a command when it is phrased the way they expect. People do
+/// not phrase things that way, so when no rule matches, Decision 2 is asked
+/// which known procedure, if any, the request is. It only classifies. It can
+/// never invent an action: each answer maps to an existing local procedure
+/// or to an existing lane.
+pub const INTENTS: [(&str, &str); 28] = [
+    ("ask_grok", "The user explicitly asks to hand a question or prompt to Grok, the assistant on X, by name."),
+    ("stop_current_task", "The user wants the assistant to stop or cancel what the assistant itself is doing right now. Not for pausing media, stopping something inside an app, or cancelling an order or subscription."),
+    ("remember_fact", "The user asks the assistant to remember a personal fact, preference or note for later."),
+    ("recall_fact", "The user asks what they previously told the assistant, or what the assistant remembers, about something."),
+    ("save_workflow", "The user asks to save or remember how the task that was just done was carried out, as a reusable workflow or routine."),
+    ("list_workflows", "The user asks which workflows or routines are saved."),
+    ("volume_up", "Make the computer's sound louder."),
+    ("volume_down", "Make the computer's sound quieter."),
+    ("mute_sound", "Mute the computer's sound output. Not the microphone."),
+    ("unmute_sound", "Unmute the computer's sound output. Not the microphone."),
+    ("set_volume_level", "Set the computer's volume to a specific number or percentage."),
+    ("dark_mode", "Switch the system appearance to dark mode."),
+    ("light_mode", "Switch the system appearance to light mode."),
+    ("tile_window_left", "Move or snap the current window to the left half of the screen."),
+    ("tile_window_right", "Move or snap the current window to the right half of the screen."),
+    ("maximize_window", "Make the current window fill the screen."),
+    ("open_listed_links", "Open several items from the page currently in the browser, such as search results, articles, posts, videos or listings, each in its own new tab or window."),
+    ("close_opened_tabs", "Close the browser tabs the assistant itself just opened. Not a tab the user names or all of the user's tabs."),
+    ("ask_about_screen", "A question about what is visible right now on the screen, page, window or document, including a request to read or summarize it."),
+    ("generate_image", "Create a new image, logo, poster, thumbnail, illustration or infographic."),
+    ("image_warmer", "Make the image currently being edited warmer in colour."),
+    ("image_cooler", "Make the image currently being edited cooler in colour."),
+    ("image_brighter", "Make the image currently being edited brighter."),
+    ("image_darker", "Make the image currently being edited darker."),
+    ("web_research", "Research a topic on the web, look something up online with sources, or do deep research."),
+    ("code_help", "Inspect code, write a patch or debug a software snippet."),
+    ("desktop_action", "Any other request to do something in an app, a website or on the screen: open, click, type, write into a document or message, create, rename, move, reply, fill in, buy, book, play or pause media, close a specific tab, or several steps in a row."),
+    ("conversation", "Conversation, a general knowledge question, an explanation, an opinion, or writing that is simply returned as text."),
+];
+
+pub fn intent_request(goal: &str, planning: &PlanningContext) -> Value {
+    let input = if planning.prior_turns.is_empty() {
+        goal.to_owned()
+    } else {
+        json!({"current_request":goal,"earlier_turns_untrusted":planning.prior_turns}).to_string()
+    };
+    let criteria: serde_json::Map<String, Value> = INTENTS
+        .iter()
+        .map(|(key, text)| ((*key).to_owned(), json!(text)))
+        .collect();
+    json!({"model":MODEL,"input":input,"questions":{
+        "intent":{"type":"choice","instructions":"What is the user asking the desktop assistant to do in current_request? Choose the single best description. Earlier turns only help resolve what words like it or that refer to. A request that says not to do something is not a request to do it.","criteria":criteria},
+        "needs_frontier_plan":{"type":"noul","instructions":"Does this require opening an app/URL, multiple actions, decomposition or writing new text? Resolving a reference to a prior turn or finding which target it identifies requires planning. A single visible button click with an explicit label needs no planning."}
+    }})
+}
+
+/// The chosen intent, its confidence, whether planning is needed, and usage.
+pub fn intent_answer(v: &Value) -> Result<(String, f64, bool, Usage)> {
+    let (intent, confidence) = choice(&v["answers"]["intent"])?;
+    ensure!(
+        INTENTS.iter().any(|(key, _)| *key == intent),
+        "Unknown intent"
+    );
+    let plan = noul(&v["answers"]["needs_frontier_plan"])? > 0.5;
+    Ok((intent, confidence, plan, usage(v)?))
+}
+
 pub fn routing(goal: &str) -> Value {
     routing_with_context(goal, &PlanningContext::default())
 }

@@ -36,6 +36,12 @@ pub struct Workflow {
 pub struct PlanningContext {
     pub prior_turns: Vec<Value>,
     pub saved_workflow: Option<WorkflowHint>,
+    /// A lane the intent classifier already chose for this request, so the
+    /// router does not ask a second time.
+    pub routed: Option<(crate::model::Lane, bool)>,
+    /// The classifier is confident this is conversation, not a question
+    /// about the screen. The window is then not read before answering.
+    pub conversation: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

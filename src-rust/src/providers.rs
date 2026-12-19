@@ -1042,6 +1042,7 @@ mod workflow_prompt_tests {
         let planning = PlanningContext {
             prior_turns: vec![prior.clone()],
             saved_workflow: Some(workflow.planner_hint(&Redactor::default())),
+            ..Default::default()
         };
         let routing: Value = serde_json::from_str(
             crate::decision::routing_with_context(current, &planning)["input"]

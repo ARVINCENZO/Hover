@@ -159,7 +159,9 @@ impl Connections {
                 let k = rt.secrets();
                 let active = rt.preferences();
                 let login_state = self.login.state();
-                let login_active = login_state["active"] == true;
+                // The state is null when no sign-in is running. It has no
+                // "active" field, so test for presence.
+                let login_active = !login_state.is_null();
                 let force = data["refresh"] == true;
                 let cache_key = format!(
                     "{}|{}|{}|{}|{}|{}",

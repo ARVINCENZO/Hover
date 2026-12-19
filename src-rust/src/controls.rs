@@ -164,7 +164,9 @@ pub(crate) fn command(input: &str) -> &str {
     static LEAD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^(?:(?:yeah|yep|okay|ok|alright|hey hover|hover|great|now|actually|please|could you|can you|would you|go ahead and|go and)[,!.]?\s+){1,6}").unwrap()
     });
-    let raw = input.trim().trim_end_matches(['.', '!', '?']).trim_end();
+    let raw = crate::utterance::lead(input)
+        .trim_end_matches(['.', '!', '?'])
+        .trim_end();
     let line = LEAD.find(raw).map_or(raw, |m| &raw[m.end()..]);
     if line.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("go "))
         && !line[3..].to_ascii_lowercase().starts_with("to ")
