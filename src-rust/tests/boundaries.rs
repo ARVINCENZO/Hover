@@ -1436,3 +1436,68 @@ fn a_split_route_vote_uses_the_model_without_weakening_action_checks() {
     v["answers"]["execution_lane"]["confidence"] = json!(0.9);
     assert!(decision::task_route("Open Notes", &v).is_err());
 }
+
+#[test]
+fn several_plausible_matches_escalate_instead_of_acting() {
+    // The clarity rubric runs 0 to 2 and 1 means "several plausible matches".
+    let f = frame("Docs");
+    let step = Step::new("Click Docs");
+    for clarity in [0.0, 0.6, 1.0, 1.3] {
+        let p = Pick { clarity, ..pick() };
+        assert_eq!(
+            judge(&f, &step, &p, Mode::Yolo, Origin::Local, false),
+            Verdict::Escalate,
+            "clarity {clarity}"
+        );
+    }
+    let sure = Pick {
+        clarity: 1.9,
+        ..pick()
+    };
+    assert_eq!(
+        judge(&f, &step, &sure, Mode::Yolo, Origin::Local, false),
+        Verdict::Allow
+    );
+}
+
+#[test]
+fn only_decision_two_scores_can_waive_review_of_a_link() {
+    let mut f = frame("Pricing");
+    f.targets[0].role = "link".into();
+    let step = Step::new("Click Pricing");
+    let scored = Pick {
+        external: 0.05,
+        ..pick()
+    };
+    assert_eq!(
+        judge(&f, &step, &scored, Mode::Drive, Origin::Local, false),
+        Verdict::Allow
+    );
+    // The same numbers reported by an execution model about itself do not.
+    let self_reported = Pick {
+        model: "planner".into(),
+        ..scored.clone()
+    };
+    assert!(matches!(
+        judge(&f, &step, &self_reported, Mode::Drive, Origin::Local, false),
+        Verdict::Confirm(_)
+    ));
+}
+
+#[test]
+fn a_stand_in_pick_is_reviewed_or_refused_never_silently_trusted() {
+    let f = frame("Next");
+    let step = Step::new("Click Next");
+    let stand_in = Pick {
+        model: decision::FALLBACK_MODEL.into(),
+        ..pick()
+    };
+    assert!(matches!(
+        judge(&f, &step, &stand_in, Mode::Drive, Origin::Local, false),
+        Verdict::Confirm(reason) if reason.contains("Decision 2 did not answer")
+    ));
+    assert!(matches!(
+        judge(&f, &step, &stand_in, Mode::Yolo, Origin::Local, false),
+        Verdict::Block(reason) if reason.contains("Decision 2 did not answer")
+    ));
+}

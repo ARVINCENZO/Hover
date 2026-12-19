@@ -30,9 +30,12 @@ docker run --rm \
     npm run build
     npm test 2>&1 | tail -8
     cd src-rust
-    cargo clippy --locked --all-targets -- -D warnings
-    cargo test --locked 2>&1 | grep -E "^test result|FAILED|panicked" || true
+    failed=0
+    cargo clippy --locked --all-targets -- -D warnings || failed=1
+    cargo test --locked -j 2 > /tmp/test.log 2>&1 || { failed=1; grep -B2 -A25 "linking with" /tmp/test.log | head -80; }
+    grep -E "^test result|FAILED|panicked|^error" /tmp/test.log || true
     cargo build --locked --bin reflexdesk
     cd ..
-    node scripts/launch-smoke.mjs /work/target/debug/reflexdesk --timeout 120
+    node scripts/launch-smoke.mjs /work/target/debug/reflexdesk --timeout 120 || failed=1
+    exit $failed
   '

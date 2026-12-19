@@ -14,7 +14,8 @@ pub(super) async fn choose(
     task: &str,
     options: Value,
 ) -> Result<Option<Vote>> {
-    if !c.can_decide()? {
+    if c.decision_off().is_some() {
+        crate::trace::skip("rank", c.decision_off().unwrap_or_default());
         return Ok(None);
     }
     let start = Instant::now();
@@ -22,16 +23,26 @@ pub(super) async fn choose(
         "questions":{"pick":{"type":"choice","instructions":task,"criteria":options}}});
     let Ok(Ok(answer)) = tokio::time::timeout(
         Duration::from_millis(1800),
-        decision::send(c.http, c.k, query),
+        decision::send(c.http, c.k, "rank", query),
     )
     .await
     else {
         return Ok(None);
     };
-    let usage = decision::usage(&answer)?;
+    // A vote only reorders verified candidates. A reply that cannot be read
+    // leaves the local order in place instead of failing the search.
+    let (Ok(usage), Ok((key, confidence))) = (
+        decision::usage(&answer),
+        decision::choice(&answer["answers"]["pick"]),
+    ) else {
+        crate::trace::fallback("rank", "malformed reply");
+        return Ok(None);
+    };
     c.record(&usage)?;
-    let (key, confidence) = decision::choice(&answer["answers"]["pick"])?;
-    ensure!(options.get(&key).is_some(), "Invalid evidence choice");
+    if options.get(&key).is_none() {
+        crate::trace::fallback("rank", "unknown choice");
+        return Ok(None);
+    }
     Ok(Some(Vote {
         key,
         confidence,

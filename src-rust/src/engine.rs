@@ -101,15 +101,37 @@ pub struct Session<'a> {
     pub store: &'a Store,
 }
 impl Session<'_> {
-    pub fn can_decide(&self) -> Result<bool> {
-        if self.p.local_only || !self.p.reflex || !self.k.present("google") {
-            return Ok(false);
+    /// Why Decision 2 is not consulted, or `None` when it is.
+    pub fn decision_off(&self) -> Option<&'static str> {
+        if self.p.local_only {
+            Some("Device only keeps cloud services off")
+        } else if !self.p.reflex {
+            Some("Decision 2 is turned off in Connections")
+        } else if !self.k.present("google") {
+            Some("no Google API key")
+        } else if self
+            .store
+            .today()
+            .map_or(true, |spent| spent.2 >= self.p.budget)
+        {
+            Some("today's Decision 2 budget is spent")
+        } else {
+            None
         }
-        ensure!(
-            self.store.today()?.2 < self.p.budget,
-            "Decision budget reached for today"
-        );
-        Ok(true)
+    }
+    /// A spent budget degrades to the execution model. It never fails a task.
+    pub fn can_decide(&self) -> Result<bool> {
+        Ok(self.decision_off().is_none())
+    }
+    /// `can_decide`, with the reason recorded when the answer is no.
+    fn decides(&self, purpose: &str) -> bool {
+        match self.decision_off() {
+            None => true,
+            Some(why) => {
+                crate::trace::skip(purpose, why);
+                false
+            }
+        }
     }
     fn record(&self, u: &Usage) -> Result<()> {
         self.store.cost(
@@ -133,7 +155,11 @@ pub trait Brain: Send + Sync {
         None
     }
     async fn classify_post_links(&self, c: &Session<'_>, prompt: &str) -> Result<String> {
-        providers::generate(c.http, c.k, c.p, prompt, None, true).await
+        crate::trace::labelled(
+            "classify links",
+            providers::generate(c.http, c.k, c.p, prompt, None, true),
+        )
+        .await
     }
     async fn route(
         &self,
@@ -174,7 +200,11 @@ pub trait Brain: Send + Sync {
         frame: Option<&Frame>,
         planning: &PlanningContext,
     ) -> Result<providers::AgentMove> {
-        providers::next_step(c.http, c.k, c.p, goal, history, frame, planning).await
+        crate::trace::labelled(
+            "next step",
+            providers::next_step(c.http, c.k, c.p, goal, history, frame, planning),
+        )
+        .await
     }
     async fn choose(
         &self,
@@ -347,6 +377,53 @@ fn plain_question(goal: &str) -> bool {
         .any(|word| q.contains(word))
 }
 
+fn small_talk(text: &str) -> bool {
+    static CHAT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^(?:(?:hi|hey|hello|yo|howdy)(?: there| hover)?[,! ]*)?",
+            r"(?:good (?:morning|afternoon|evening|night)|how are you(?: doing)?(?: today)?|",
+            r"how(?:'s|’s| is) it going|what(?:'s|’s| is) up|thanks(?: a lot)?|",
+            r"thank you(?: so much| very much)?)?[.!? ]*$"
+        ))
+        .unwrap()
+    });
+    !text.trim().is_empty() && CHAT.is_match(text.trim())
+}
+
+/// Openers that ask for general knowledge, not for something in view.
+fn general_question(text: &str) -> bool {
+    [
+        "why ",
+        "who ",
+        "explain ",
+        "tell me about ",
+        "how do ",
+        "how does ",
+        "how did ",
+        "how to ",
+        "how can ",
+        "do you know ",
+    ]
+    .iter()
+    .any(|opener| text.starts_with(opener))
+}
+
+/// Words that can point at what is on screen. Deliberately broad: a missed
+/// reference would answer about the wrong thing, a false one only costs a read.
+fn mentions_view(text: &str) -> bool {
+    static VIEW: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"\b(?:this|that|these|those|here|there|it|its|screen|page|window|tab|tabs|display|",
+            r"monitor|selected|selection|highlighted|above|below|current|open|opened|visible|",
+            r"showing|shown|desktop|browser|inbox|email|message|document|doc|file|slide|sheet|",
+            r"cell|form|field|button|link|menu|dialog|popup|pop-up|video|image|photo|chart|",
+            r"table|article|post|thread|code|error)\b"
+        ))
+        .unwrap()
+    });
+    VIEW.is_match(text)
+}
+
 fn needs_initial_screen(goal: &str, planning: &PlanningContext) -> bool {
     let command = crate::navigation::without_prefix(goal);
     let text = command
@@ -375,7 +452,16 @@ fn needs_initial_screen(goal: &str, planning: &PlanningContext) -> bool {
                 "why" | "tell me more" | "what do you mean" | "can you elaborate"
             )
     });
-    if chat || discovery::web_task(goal) || looks_like_image_request(goal) {
+    if chat || small_talk(&text) || discovery::web_task(goal) || looks_like_image_request(goal) {
+        return false;
+    }
+    // An explanation or a writing request that points at nothing on screen
+    // is answered from the model alone. Short "which" and "what" questions
+    // stay screen-first, because "Which option is better?" usually means
+    // the options in front of the user.
+    if !mentions_view(&text)
+        && (general_question(&text) || writing_request(goal) == Some(Lane::VoiceAnswerOnly))
+    {
         return false;
     }
     // A named destination at the start of a compound task supplies its
@@ -626,20 +712,31 @@ impl Brain for Network {
         history: &[String],
         frame: &Frame,
     ) -> Result<Option<Pick>> {
-        if !c.can_decide()? {
+        if !c.decides("suggest") {
             return Ok(None);
         }
         let task=Step::new(format!("Goal: {goal}\nActions already sent: {}\nChoose the very next control. Never repeat an action. Use wait_loading only for a visible transition. For new text, navigation, or a final answer choose escalate_planner.",history.join("\n")));
         let body = decision::build(frame, &task, None)?;
-        let Ok(Ok(reply)) = tokio::time::timeout(
+        let reply = match tokio::time::timeout(
             Duration::from_millis(1800),
-            decision::send(c.http, c.k, body),
+            decision::send(c.http, c.k, "suggest", body),
         )
         .await
-        else {
+        {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(error)) if decision::failure(&error) == Some(decision::Failure::Blocked) => {
+                return Err(error)
+            }
+            Ok(Err(_)) => return Ok(None),
+            Err(_) => {
+                crate::trace::fallback("suggest", "no answer within 1.8 s");
+                return Ok(None);
+            }
+        };
+        let Ok(pick) = decision::parse(frame, &reply) else {
+            crate::trace::fallback("suggest", "malformed reply");
             return Ok(None);
         };
-        let pick = decision::parse(frame, &reply)?;
         c.record(&pick.usage)?;
         ensure!(
             pick.injection < 0.45,
@@ -665,7 +762,20 @@ impl Brain for Network {
         planning: &PlanningContext,
         screen: &Frame,
     ) -> Result<(Lane, bool)> {
-        if direct_gesture(goal) || !c.can_decide()? {
+        if direct_gesture(goal) {
+            return self.route(c, goal, planning).await;
+        }
+        // These two rules decided the lane whatever Decision 2 answered.
+        // Apply them first and save the call.
+        if looks_like_desktop_nav(goal) {
+            crate::trace::skip("route", "explicit desktop verb");
+            return Ok((Lane::DesktopReflex, true));
+        }
+        if plain_question(goal) {
+            crate::trace::skip("route", "plain question");
+            return Ok((Lane::VoiceAnswerOnly, false));
+        }
+        if !c.decides("route") {
             return self.route(c, goal, planning).await;
         }
         let mut view = screen.clone();
@@ -673,19 +783,19 @@ impl Brain for Network {
         let request = decision::routing_with_screen(goal, planning, Some(&view));
         let response = tokio::time::timeout(
             Duration::from_millis(2200),
-            decision::send(c.http, c.k, request),
+            decision::send(c.http, c.k, "route with screen", request),
         )
         .await;
-        if let Ok(Ok(response)) = response {
-            let (lane, plan, usage) = decision::task_route(goal, &response)?;
-            c.record(&usage)?;
-            return Ok(if looks_like_desktop_nav(goal) {
-                (Lane::DesktopReflex, true)
-            } else if plain_question(goal) {
-                (Lane::VoiceAnswerOnly, false)
-            } else {
-                (lane, plan)
-            });
+        match response {
+            Ok(Ok(response)) => {
+                if let Ok((lane, plan, usage)) = decision::task_route(goal, &response) {
+                    c.record(&usage)?;
+                    return Ok((lane, plan));
+                }
+                crate::trace::fallback("route", "malformed reply");
+            }
+            Ok(Err(_)) => {}
+            Err(_) => crate::trace::fallback("route", "no answer within 2.2 s"),
         }
         // Let the existing execution model use the captured view when
         // Decision 2 is temporarily unavailable.
@@ -702,19 +812,21 @@ impl Brain for Network {
         planning: &PlanningContext,
     ) -> Result<(Lane, bool)> {
         if let Some(route) = local_route(goal) {
+            crate::trace::skip("route", "local rule");
             return Ok(route);
         }
-        if c.can_decide()? {
-            let (lane, plan, u) = decision::task_route(
-                goal,
-                &decision::send(c.http, c.k, decision::routing_with_context(goal, planning))
-                    .await?,
-            )?;
-            c.record(&u)?;
-            Ok((lane, plan))
-        } else {
-            Ok(keyword_route(goal))
+        if c.decides("route") {
+            let request = decision::routing_with_context(goal, planning);
+            // A routing outage must not fail the request. Use the keyword lane.
+            if let Ok(reply) = decision::send(c.http, c.k, "route", request).await {
+                if let Ok((lane, plan, u)) = decision::task_route(goal, &reply) {
+                    c.record(&u)?;
+                    return Ok((lane, plan));
+                }
+                crate::trace::fallback("route", "malformed reply");
+            }
         }
+        Ok(keyword_route(goal))
     }
     async fn plan(
         &self,
@@ -723,7 +835,11 @@ impl Brain for Network {
         frame: &Frame,
         planning: &PlanningContext,
     ) -> Result<Vec<Step>> {
-        providers::plan(c.http, c.k, c.p, goal, frame, planning).await
+        crate::trace::labelled(
+            "plan",
+            providers::plan(c.http, c.k, c.p, goal, frame, planning),
+        )
+        .await
     }
     async fn choose(
         &self,
@@ -733,13 +849,52 @@ impl Brain for Network {
         prev: Option<&str>,
         deep: bool,
     ) -> Result<Pick> {
-        if !deep && c.can_decide()? {
-            let reply = decision::send(c.http, c.k, decision::build(f, s, prev)?).await?;
-            let p = decision::parse(f, &reply)?;
-            c.record(&p.usage)?;
-            Ok(p)
+        let purpose = if s.goal.starts_with("Observe only.") {
+            "verify"
         } else {
-            providers::pick(c.http, c.k, c.p, f, s, prev).await
+            "target"
+        };
+        if deep {
+            // The second opinion after Decision 2 found the screen ambiguous.
+            return crate::trace::labelled(
+                "escalated target",
+                providers::pick(c.http, c.k, c.p, f, s, prev),
+            )
+            .await;
+        }
+        if !c.decides(purpose) {
+            return crate::trace::labelled(purpose, providers::pick(c.http, c.k, c.p, f, s, prev))
+                .await;
+        }
+        let answer = match decision::send(c.http, c.k, purpose, decision::build(f, s, prev)?).await
+        {
+            Ok(reply) => decision::parse(f, &reply).map_err(|_| {
+                crate::trace::fallback(purpose, "malformed reply");
+                decision::Failure::Unavailable("malformed reply")
+            }),
+            Err(error) => match decision::failure(&error) {
+                // A safety refusal is final. A page must never be able to
+                // force a weaker judge by getting itself refused.
+                Some(decision::Failure::Blocked) | None => return Err(error),
+                Some(other) => Err(other),
+            },
+        };
+        match answer {
+            Ok(p) => {
+                c.record(&p.usage)?;
+                Ok(p)
+            }
+            Err(_) => {
+                // The execution model stands in, marked so the guard asks for
+                // review in Safety mode and refuses in a mode that skips review.
+                let mut pick = crate::trace::labelled(
+                    "target fallback",
+                    providers::pick(c.http, c.k, c.p, f, s, prev),
+                )
+                .await?;
+                pick.model = decision::FALLBACK_MODEL.into();
+                Ok(pick)
+            }
         }
     }
 }
@@ -1488,9 +1643,23 @@ impl Runtime {
                 json!({"req_id":job.id,"goal":k.redactor.display(goal),"desktop":desktop,"widget":widget}),
             );
         }
-        let mut output = tokio::select! {biased;
+        let trace = Arc::new(crate::trace::Trace::default());
+        let seen = preview::preview(
+            goal,
+            preview::Context {
+                pending_batch: resumed_post_request.is_some(),
+                voice: origin == Origin::Voice,
+                fish_voice: false,
+            },
+        );
+        // Boxed: this future is large and would otherwise sit on the caller's stack.
+        let mut output = crate::trace::scope(trace.clone(), Box::pin(async { tokio::select! {biased;
             _=self.cancelled(ticket)=>Err(anyhow::anyhow!("Stopped")),
             result=async {
+                if seen.deterministic && direct.is_none() {
+                    // No model chooses this route. Say so instead of implying one did.
+                    crate::trace::skip("route", &format!("local procedure {}", seen.route));
+                }
                 match workflow_command {
                     Some(workflow::Command::Save(name)) => return self.save_chat_workflow(chat, None, name, &k.redactor),
                     Some(workflow::Command::List) => return self.list_saved_workflows(),
@@ -1518,7 +1687,37 @@ impl Runtime {
                     job.process(&ctx,goal,navigation,ordered,post_tabs,grok_prompt.as_deref()).await
                 }
             }=>result
-        };
+        }})).await;
+        // The badge reports the models that actually answered, not the ones
+        // that were configured.
+        let record = trace.summary();
+        let decided = record["decision_calls"].as_u64().unwrap_or(0) > 0;
+        let planned = record["executor_calls"].as_u64().unwrap_or(0) > 0;
+        let executor = p.executor();
+        if job.via.starts_with("Decision 2") || job.via == executor {
+            job.via = match (decided, planned) {
+                (true, true) => format!("Decision 2 + {executor}"),
+                (true, false) => "Decision 2 · Google API".into(),
+                (false, true) => executor,
+                (false, false) => "Direct · Hover".into(),
+            };
+        } else if job.via.starts_with("Direct") && (decided || planned) {
+            job.via = format!(
+                "{} + {}",
+                job.via,
+                match (decided, planned) {
+                    (true, true) => format!("Decision 2 + {executor}"),
+                    (true, false) => "Decision 2".into(),
+                    _ => executor,
+                }
+            );
+        }
+        if origin != Origin::Mcp {
+            self.event(
+                "trace",
+                json!({"req_id":job.id,"route":seen.route,"via":k.redactor.display(&job.via),"trace":record}),
+            );
+        }
         if let (Origin::Voice, Ok(value)) = (origin, &mut output) {
             // Return only a small receipt to the speech service. The generated
             // bytes stay in the local webviews, including when Studio is busy.
@@ -1599,6 +1798,8 @@ impl Runtime {
                 Ok(v) => {
                     if v.is_object() {
                         v["via"] = json!(job.via);
+                        v["trace"] = record.clone();
+                        v["route"] = json!(seen.route);
                     }
                     if v["saved"].as_bool() == Some(true) {
                         "Memory saved".into()
@@ -1622,7 +1823,7 @@ impl Runtime {
             let request = k.redactor.display(request);
             let turn = json!({"id":job.id,"goal":request,"text":short(&saved,6000),
                 "at":time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?,
-                "error":output.is_err(),"via":k.redactor.display(&job.via)});
+                "error":output.is_err(),"via":k.redactor.display(&job.via),"trace":record,"route":seen.route});
             // A storage failure must never cause a completed action to be retried.
             if self.store.save_turn(&turn).is_ok() {
                 self.event("turn_saved", json!({"id":job.id}));
@@ -2459,7 +2660,7 @@ impl Run<'_> {
                 f.clocks.safety += elapsed(now);
                 if verdict == Verdict::Escalate {
                     ensure!(
-                        pick.model != "planner",
+                        pick.model != "planner" && pick.model != decision::FALLBACK_MODEL,
                         "The model could not identify one safe target"
                     );
                     self.log(
@@ -2835,6 +3036,25 @@ mod asset_tests {
         ));
         assert!(needs_initial_screen("Open the visible results", &planning));
         assert!(needs_initial_screen("Which option is better?", &planning));
+        for general in [
+            "Why is the sky blue?",
+            "Explain quantum tunnelling",
+            "How does photosynthesis work?",
+            "Write a haiku about autumn",
+            "hey how's it going",
+            "Good morning!",
+        ] {
+            assert!(!needs_initial_screen(general, &planning), "{general}");
+        }
+        for in_view in [
+            "Why is this failing?",
+            "Explain the error on screen",
+            "How do I fix this error?",
+            "Write a reply to this email",
+            "hey, click Save",
+        ] {
+            assert!(needs_initial_screen(in_view, &planning), "{in_view}");
+        }
         for phrase in [
             "Write an image prompt",
             "Create an image prompt for a mug",

@@ -922,7 +922,10 @@ impl Desktop {
                 std::fs::write(tmp.path(), receipt.to_string())?;
                 tmp.persist(&path)?;
                 if settings::env_flag("HOVER_SMOKE_EXIT") {
-                    app.exit(if receipt["ready"] == true { 0 } else { 3 });
+                    // Leave at once. An orderly shutdown while windows are still
+                    // being created can abort inside the windowing library.
+                    let _ = app;
+                    std::process::exit(if receipt["ready"] == true { 0 } else { 3 });
                 }
                 return Ok(json!({"acked":true}));
             }
@@ -1976,17 +1979,6 @@ fn profile_lock(dir: &std::path::Path) -> Result<()> {
     LOCKS.lock().unwrap().push(file);
     Ok(())
 }
-#[cfg(test)]
-mod profile_tests {
-    #[test]
-    fn one_copy_per_isolated_data_folder() {
-        let first = tempfile::tempdir().unwrap();
-        let second = tempfile::tempdir().unwrap();
-        assert!(super::profile_lock(first.path()).is_ok());
-        assert!(super::profile_lock(first.path()).is_err());
-        assert!(super::profile_lock(second.path()).is_ok());
-    }
-}
 pub fn run() {
     let _ = *STARTED;
     // The single-instance plugin is keyed by application identifier, so it
@@ -2059,4 +2051,15 @@ pub fn run() {
         }
         _ => {}
     });
+}
+#[cfg(test)]
+mod profile_tests {
+    #[test]
+    fn one_copy_per_isolated_data_folder() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        assert!(super::profile_lock(first.path()).is_ok());
+        assert!(super::profile_lock(first.path()).is_err());
+        assert!(super::profile_lock(second.path()).is_ok());
+    }
 }

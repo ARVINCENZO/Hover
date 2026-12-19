@@ -22,6 +22,7 @@ pub mod fish;
 pub mod shell;
 pub mod store;
 pub mod tools;
+pub mod trace;
 pub mod voice;
 pub mod workspace;
 

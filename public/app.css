@@ -4414,6 +4414,7 @@ nav button:hover:not(.active) {background:#416e9d0d}
   background:#fffaf6;
   box-shadow:0 0 0 1px #ef732335,0 2px 9px #632b1538;
 }
+.route-note .model-use { font-weight:440; opacity:.86; }
 .route-note .fire-icon { width:15px; height:16px; margin-right:5px; vertical-align:-3px; }
 .using-firecrawl .mini-status .led { background-color:#f96b1a; }
 

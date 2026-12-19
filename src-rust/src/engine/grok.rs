@@ -255,7 +255,7 @@ impl Run<'_> {
         let start = Instant::now();
         let reply = tokio::time::timeout(
             Duration::from_millis(1500),
-            decision::send(c.http, c.k, body),
+            decision::send(c.http, c.k, "research progress", body),
         )
         .await;
         self.ready().await?;

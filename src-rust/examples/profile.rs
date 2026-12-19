@@ -35,7 +35,7 @@ async fn main() -> Result<()> {
             ensure!(share != current.jpeg.is_empty());
             let request = decision::build(&current, &step, None)?;
             let start = Instant::now();
-            let raw = decision::send(&client, &keys, request).await?;
+            let raw = decision::send(&client, &keys, "target", request).await?;
             let ms = elapsed(start);
             let pick = decision::parse(&current, &raw)?;
             let verdict = judge(&current, &step, &pick, Mode::Drive, Origin::Local, false);

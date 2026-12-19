@@ -176,8 +176,25 @@ export function confirm() {
 </section>`
 }
 export const fireIcon = '<img class="fire-icon" src="./firecrawl.png" alt="">'
-export const routeNote = (via) =>
-  `<small class="route-note">${via.startsWith('Firecrawl') ? fireIcon : ''}${safe(via)}</small>`
+const times = (n) => (n === 1 ? 'once' : n + ' times')
+// Which models actually answered this request, from the backend's own record.
+export const modelUse = (trace) => {
+  if (!trace || typeof trace !== 'object') return ''
+  const decision = trace.decision_calls
+    ? `Decision 2 asked ${times(trace.decision_calls)}, ${Math.round(trace.decision_ms || 0)} ms`
+    : 'Decision 2 not asked'
+  const main = trace.executor_calls ? `main model asked ${times(trace.executor_calls)}` : 'main model not asked'
+  return decision + ' · ' + main
+}
+const modelUseDetail = (trace) =>
+  [...(trace?.skipped || []).map((s) => 'Skipped ' + s), ...(trace?.fallbacks || []).map((s) => 'Fell back, ' + s), ...(trace?.blocked || []).map((s) => 'Refused, ' + s)]
+    .slice(0, 6)
+    .join('. ')
+export const routeNote = (via, trace) => {
+  const use = modelUse(trace)
+  const detail = use ? modelUseDetail(trace) : ''
+  return `<small class="route-note"${detail ? ` title="${safe(detail)}"` : ''}>${via.startsWith('Firecrawl') ? fireIcon : ''}${safe(via)}${use ? `<span class="model-use"> · ${safe(use)}</span>` : ''}</small>`
+}
 const nav = (id) =>
   `<button data-tab="${id}">${id === 'research' ? fireIcon : icon(tabs[id][0])}<span>${tabs[id][1]}</span></button>`
 const header = (label, hint, extra = '') =>

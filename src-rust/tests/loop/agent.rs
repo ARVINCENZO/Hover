@@ -134,7 +134,7 @@ impl DesktopDriver for Device {
         assert_eq!(frame.x_page.url, url);
         if self
             .pending_post_frames
-            .fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1))
+            .try_update(SeqCst, SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return Ok(None);

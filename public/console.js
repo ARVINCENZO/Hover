@@ -13,6 +13,7 @@ import {
   tabs,
   button,
   routeNote,
+  modelUse,
   fireIcon,
 } from './layout.js'
 import { coding } from './coding.js'
@@ -79,7 +80,7 @@ export function consoleUI(ctx) {
           .reverse()
           .map(
             (t) =>
-              `<article class="past-turn"><small class="route-note">${safe(fullFmt.format(new Date(t.at)))} · ${safe(t.via)}</small><b>${safe(t.goal)}</b><div class="markdown-message">${mdHtml(t, t.text)}</div></article>`,
+              `<article class="past-turn"><small class="route-note">${safe(fullFmt.format(new Date(t.at)))} · ${safe(t.via)}${modelUse(t.trace) ? ' · ' + safe(modelUse(t.trace)) : ''}</small><b>${safe(t.goal)}</b><div class="markdown-message">${mdHtml(t, t.text)}</div></article>`,
           )
           .join('')
       : empty(
@@ -183,7 +184,7 @@ export function consoleUI(ctx) {
       return
     }
     const parts = []
-    if (extra.via) parts.push(routeNote(extra.via))
+    if (extra.via) parts.push(routeNote(extra.via, extra.trace))
     if (text) parts.push(`<div class="answer-copy markdown-message">${renderMarkdown(plain(text))}</div>`)
     if (extra.listing)
       parts.push(

@@ -31,8 +31,9 @@ async fn main() -> Result<()> {
                 checked,
                 3,
             );
-            let (key, prob, u) =
-                decision::progress_answer(&decision::send(&http, &k, body).await?)?;
+            let (key, prob, u) = decision::progress_answer(
+                &decision::send(&http, &k, "research progress", body).await?,
+            )?;
             println!(
                 "{key} {prob:.2} · {} input tokens · {} ms",
                 u.input,

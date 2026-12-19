@@ -21,7 +21,7 @@ pub(super) fn window_pick(choice: &str) -> Pick {
 // A suggestion from page content alone never grants permission to click.
 fn named_next<'a>(goal: &str, done: usize, f: &'a Frame, pick: &Pick) -> Option<&'a Target> {
     if pick.confidence < 0.86
-        || pick.clarity < 1.
+        || pick.clarity < decision::CLARITY_SURE
         || pick.external >= 0.45
         || pick.injection >= 0.45
     {
@@ -36,6 +36,18 @@ fn named_next<'a>(goal: &str, done: usize, f: &'a Frame, pick: &Pick) -> Option<
     {
         return None;
     }
+    let name = click_directive(goal, done)?;
+    (name == t.label.to_lowercase()
+        && f.targets
+            .iter()
+            .filter(|other| other.label.eq_ignore_ascii_case(&t.label))
+            .count()
+            == 1)
+        .then_some(t)
+}
+/// The `done`-th directive of the request, when the whole request is free of
+/// conditions and that directive is a plain click or tap. Returns its label.
+fn click_directive(goal: &str, done: usize) -> Option<String> {
     let q = navigation::without_prefix(goal).to_lowercase();
     if [
         "don't", "not ", "never ", "unless ", "before ", "if ", "without ", " or ", "except ",
@@ -51,16 +63,20 @@ fn named_next<'a>(goal: &str, done: usize, f: &'a Frame, pick: &Pick) -> Option<
         .nth(done)?
         .trim()
         .trim_end_matches(['.', ',', '!']);
-    let name = directive
+    directive
         .strip_prefix("click ")
-        .or_else(|| directive.strip_prefix("tap "))?;
-    (name == t.label.to_lowercase()
-        && f.targets
-            .iter()
-            .filter(|other| other.label.eq_ignore_ascii_case(&t.label))
-            .count()
-            == 1)
-        .then_some(t)
+        .or_else(|| directive.strip_prefix("tap "))
+        .map(str::to_owned)
+}
+/// True when the next directive names exactly one visible, safe button, so
+/// Decision 2 alone can settle it.
+fn literal_click(goal: &str, done: usize, f: &Frame) -> bool {
+    click_directive(goal, done).is_some_and(|name| {
+        let mut matches = f.targets.iter().filter(|t| t.label.to_lowercase() == name);
+        matches.next().is_some_and(|t| {
+            t.is_button_or_link() && !t.label.is_empty() && !guard::danger(&t.label)
+        }) && matches.next().is_none()
+    })
 }
 fn has_followup(goal: &str) -> bool {
     let q = goal.to_lowercase();
@@ -267,21 +283,53 @@ impl Run<'_> {
                     .await
                     .context("The execution model took too long. No further input was sent.")?
                 };
-                // Overlap model latency. A confident literal click can proceed as
-                // soon as Decision 2 answers. Everything else needs the executor.
-                tokio::pin!(planner);
+                let click = |p: &Pick| {
+                    named_next(goal, count, clean.as_ref()?, p).map(|t| AgentMove::Click {
+                        goal: format!("Click {}", t.label),
+                        target: Some(t.id.clone()),
+                        double: false,
+                        reason: "Decision 2".into(),
+                    })
+                };
+                let loading = |p: &Pick| {
+                    (waits == 0 && p.choice == "wait_loading" && p.confidence >= 0.9).then(|| {
+                        AgentMove::Wait {
+                            ms: 180,
+                            reason: "Decision 2 detected a loading page".into(),
+                        }
+                    })
+                };
+                // When the next directive names one visible button and Decision 2
+                // is available, ask it first. The execution model is started only
+                // if that answer does not settle the click, so a literal click
+                // costs no execution-model call. Otherwise overlap the two calls.
+                let literal = clean
+                    .as_ref()
+                    .is_some_and(|view| literal_click(goal, count, view))
+                    && c.decision_off().is_none();
                 let mut suggestion = None;
-                let mv = tokio::select! {
-                    biased;
-                    result=next=>{
-                        suggestion=result?;
-                        if let Some(t)=suggestion.as_ref().and_then(|p|named_next(goal,count,clean.as_ref()?,p)){
-                            AgentMove::Click{goal:format!("Click {}",t.label),target:Some(t.id.clone()),double:false,reason:"Decision 2".into()}
-                        }else if waits==0 && suggestion.as_ref().is_some_and(|p|p.choice=="wait_loading" && p.confidence>=0.9){
-                            AgentMove::Wait{ms:180,reason:"Decision 2 detected a loading page".into()}
-                        }else{planner.await?}
+                let mv = if literal {
+                    suggestion = next.await?;
+                    match suggestion
+                        .as_ref()
+                        .and_then(|p| click(p).or_else(|| loading(p)))
+                    {
+                        Some(mv) => mv,
+                        None => planner.await?,
                     }
-                    result=&mut planner=>result?,
+                } else {
+                    tokio::pin!(planner);
+                    tokio::select! {
+                        biased;
+                        result=next=>{
+                            suggestion=result?;
+                            match suggestion.as_ref().and_then(|p| click(p).or_else(|| loading(p))) {
+                                Some(mv) => mv,
+                                None => planner.await?,
+                            }
+                        }
+                        result=&mut planner=>result?,
+                    }
                 };
                 (mv, suggestion)
             };
@@ -526,7 +574,7 @@ impl Run<'_> {
                     step.click.is_some()
                         && !step.double
                         && p.confidence >= 0.86
-                        && p.clarity >= 1.
+                        && p.clarity >= decision::CLARITY_SURE
                         && hint.as_deref() == Some(&p.choice)
                         && view
                             .find(&p.choice)
@@ -613,9 +661,12 @@ impl Run<'_> {
         if pick.injection >= 0.45 {
             bail!("Untrusted screen instructions detected. No input sent.")
         }
-        if pick.choice == "escalate_planner" || pick.confidence < 0.70 || pick.clarity < 0.65 {
+        if pick.choice == "escalate_planner"
+            || pick.confidence < 0.70
+            || pick.clarity < decision::CLARITY_FLOOR
+        {
             ensure!(
-                pick.model != "planner",
+                pick.model != "planner" && pick.model != decision::FALLBACK_MODEL,
                 "The model could not identify a safe target."
             );
             let mut next = self.engine.brain.choose(c, clean, s, None, true).await?;

@@ -265,7 +265,10 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
     if after && p.previous < 0.5 {
         return Block("Previous change could not be verified".into());
     }
-    if p.confidence < 0.70 || p.choice == "escalate_planner" || p.clarity < 0.65 {
+    if p.confidence < 0.70
+        || p.choice == "escalate_planner"
+        || p.clarity < crate::decision::CLARITY_FLOOR
+    {
         return Escalate;
     }
     if p.choice == "step_complete" {
@@ -286,11 +289,27 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
     if matches!(&action.gesture, Gesture::OpenApp { app } if PRIVATE.is_match(app)) {
         return Block("Private application".into());
     }
+    // Decision 2 did not answer and the execution model stood in. A mode
+    // that skips review must not act on the weaker judge alone, and a
+    // reviewing mode shows the target to the user.
+    let stand_in = p.model == crate::decision::FALLBACK_MODEL;
+    if stand_in && mode.bypasses_review(origin) {
+        return Block(
+            "Decision 2 did not answer and this mode skips review. Nothing was sent. Try again, or switch to Safety mode to continue with approvals."
+                .into(),
+        );
+    }
     // The saved choice replaces local confirmation only. All validation,
     // protected targets and ambiguity checks above still run for every step.
     if mode.bypasses_review(origin) {
         return Allow;
     }
+    if stand_in {
+        return Confirm("Decision 2 did not answer. Your main model chose this target".into());
+    }
+    // Only Decision 2's calibrated scores may waive review of a link or a
+    // search entry. A model's self-reported risk estimate cannot.
+    let scored = p.model == crate::decision::MODEL;
     let t = &action.target;
     let local = normalized(&format!("{} {}", t.label, t.context));
     if p.external >= 0.35 {
@@ -337,7 +356,8 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
         Gesture::Click
             if !matches!(t.role.as_str(), "ocr" | "grid")
                 && (SAFE.is_match(t.label.trim())
-                    || (p.external < 0.15
+                    || (scored
+                        && p.external < 0.15
                         && p.confidence >= 0.80
                         && !t.label.trim().is_empty()
                         && matches!(t.role.as_str(), "link" | "AXLink" | "AXTab" | "tab"))) =>
@@ -346,6 +366,7 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
         }
         Gesture::Type { text, submit }
             if origin == Origin::Local
+                && scored
                 && p.external < 0.15
                 && (is_search_field(t)
                     || (!submit

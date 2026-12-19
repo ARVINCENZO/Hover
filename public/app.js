@@ -285,7 +285,7 @@ async function restoreFeed() {
   feedItems = [
     ...restored.flatMap((t) => [
       { kind: 'user', text: t.goal, id: t.id },
-      { kind: t.error ? 'error' : 'assistant', text: t.text, via: t.via, id: t.id },
+      { kind: t.error ? 'error' : 'assistant', text: t.text, via: t.via, trace: t.trace, id: t.id },
     ]),
     ...feedItems,
   ].slice(-60)
@@ -373,7 +373,7 @@ function renderFeed() {
           } else {
             text = `<p>${safe(plain(item.text))}</p>`
           }
-          return `<div class="feed-msg ${safe(item.kind)}"${speaker}>${item.via ? routeNote(item.via) : ''}${item.interrupted ? '<small>Interrupted</small>' : ''}${text}${media}${driveBtn}${productBtn}${others}${editBtn}${tabBtn}</div>`
+          return `<div class="feed-msg ${safe(item.kind)}"${speaker}>${item.via ? routeNote(item.via, item.trace) : ''}${item.interrupted ? '<small>Interrupted</small>' : ''}${text}${media}${driveBtn}${productBtn}${others}${editBtn}${tabBtn}</div>`
         })
         .join('')
     : `<div class="feed-empty">Ask a question, speak with the mic, or run any desktop or Studio action.</div>`
@@ -960,7 +960,7 @@ function answer(payload) {
     payload.listing_source === 'public_results' && productPage(payload.listing) ? payload.listing : ''
   if (main) {
     if (payload.answer || payload.matches || payload.proposed || payload.image)
-      ui.answer(text, { image: payload.image, listing, via: payload.via })
+      ui.answer(text, { image: payload.image, listing, via: payload.via, trace: payload.trace })
     else notify(text)
   } else {
     pushFeed({
@@ -968,6 +968,7 @@ function answer(payload) {
       id,
       text: text || 'Done',
       via: payload.via,
+      trace: payload.trace,
       listing,
       alternatives:
         listing && Array.isArray(payload.alternatives)
