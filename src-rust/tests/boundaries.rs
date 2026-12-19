@@ -14,11 +14,30 @@ use std::sync::Arc;
 fn missing_access_and_an_offline_monitor_have_different_recovery_steps() {
     let mut p: Permissions =
         serde_json::from_str(r#"{"accessibility":true,"monitor":false}"#).unwrap();
-    assert!(p.control_issue().contains("Input Monitoring"));
+    // The wording depends on the host, so each host is stated explicitly.
+    let mac = reflexdesk::platform::Capabilities {
+        platform: "macos",
+        ..reflexdesk::platform::Capabilities::everything()
+    };
+    assert!(p.control_issue_on(&mac).contains("Input Monitoring"));
     p.monitor_allowed = true;
-    assert!(p.control_issue().contains("reconnecting"));
+    assert!(p.control_issue_on(&mac).contains("reconnecting"));
     p.accessibility = false;
-    assert!(p.control_issue().contains("Accessibility"));
+    assert!(p.control_issue_on(&mac).contains("Accessibility"));
+    let windows = reflexdesk::platform::Capabilities {
+        platform: "windows",
+        ..mac
+    };
+    assert!(!p.control_issue_on(&windows).contains("Accessibility"));
+    assert!(p.control_issue_on(&windows).contains("input monitor"));
+    let none = reflexdesk::platform::Capabilities {
+        platform: "linux",
+        desktop_control: false,
+        ..mac
+    };
+    assert!(p
+        .control_issue_on(&none)
+        .contains("not available on this operating system"));
 }
 
 fn frame(label: &str) -> Frame {

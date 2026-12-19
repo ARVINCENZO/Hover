@@ -32,7 +32,7 @@ docker run --rm \
     cd src-rust
     failed=0
     cargo clippy --locked --all-targets -- -D warnings || failed=1
-    cargo test --locked -j 2 > /tmp/test.log 2>&1 || { failed=1; grep -v "Compiling\|Running\|\.\.\. ok$" /tmp/test.log | tail -60 || true; }
+    cargo test --locked --no-fail-fast -j 2 > /tmp/test.log 2>&1 || { failed=1; grep -v "Compiling\|Running\|\.\.\. ok$" /tmp/test.log | tail -60 || true; }
     grep -E "^test result|FAILED|panicked|^error" /tmp/test.log || true
     cargo build --locked --bin reflexdesk
     cd ..
