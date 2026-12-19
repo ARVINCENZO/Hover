@@ -44,6 +44,7 @@ Dates are 19 December 2026 unless stated. "Held-out" means the cases were writte
 | V17 | U | Requests that say not to do something never take that action (13 cases); connected clients cannot reach memory however the request is capitalized | Pass |
 | V18 | N | macOS: `examples/native_check` overlay hit test against separate-process windows at layer 26 (`NSStatusWindowLevel + 1`) | Click-through overlay (`ignoresMouseEvents = YES`) passed through and clicked `Archive` in 257 ms; opaque overlay (`ignoresMouseEvents = NO`) refused `Preview` with 0 clicks in 231 ms |
 | V19 | U, N | Incognito shield (`guard.rs` unit tests) and first-run single-credential `doctor` matrix across 7 isolated profiles | Incognito/Private titles and browser chrome badges blocked by default; normal "private equity" page not falsely flagged; password managers stay blocked even with Incognito shield off; all 7 single-credential isolated profiles (`google`, `openai`, `anthropic`, `openrouter`, `claude`, `fish`, `none`) select the expected provider or voice |
+| V20 | H | Signed-in Antigravity CLI 1.6.1 on macOS, with a temporary MCP registration pointing through a tracing wrapper to `reflexdesk mcp` and an isolated `guard_check --no-desktop` bridge | One `status` call returned `state: idle`, `desktop: false` and `research: false`. The temporary registration was removed and the original server list verified. [Try the status prompt](../INTEGRATIONS.md#connect-the-antigravity-cli) |
 
 ## Not verified
 
@@ -58,7 +59,7 @@ These are the honest gaps. Each is a place where a real person at a real machine
 | Fish Audio Live 3 turn-taking on a new Fish account with default agent settings | **X** |
 | Tab batches on sites other than the fixtures; Safari, Arc, Brave, Edge, Firefox | **X.** Development used Chrome |
 | The overlay hit test under a commercial screen recorder | **X** for third-party recorders specifically; separate-process click-through and opaque layer-26 overlays are verified natively (`V18`) |
-| Antigravity CLI as an MCP client of Hover, live authenticated turn | **X.** `agy mcp add` registration verified live on `agy` 1.5.22; live prompt turn requires interactive Google OAuth sign-in |
+| Desktop actions requested through Antigravity | **X.** The signed-in test covered the status tool only (`V20`). |
 | Notarized macOS builds and signed Windows installers | Not produced. Build from source, or expect Gatekeeper and SmartScreen prompts |
 | Speed of saved workflows | Not measured. A saved workflow guides the planner. It does not skip model calls |
 

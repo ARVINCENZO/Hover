@@ -24,6 +24,7 @@ Hover finds the button, checks the action and shows you what changed.</p>
 
 <p align="center">
   <a href="#quick-start"><strong>Get started</strong></a> ·
+  <a href="#google-sign-in">Google sign-in</a> ·
   <a href="#how-a-click-is-decided">How it works</a> ·
   <a href="#safety">Safety</a> ·
   <a href="#the-video-and-this-repo">Video</a>
@@ -50,11 +51,26 @@ npm run dev
 
 ### 2. Pick one connection
 
-Open **Console > Connections > Execution**. Hover looks for a model when it starts. If the bar says **Set up a model**, choose one of these paths.
+For Hover’s own model, open **Console > Connections > Execution**. Hover looks for a model when it starts. If the bar says **Set up a model**, choose one of these paths.
 
 ![Sign in through Codex or Claude Code, add an API key or run a local model with Ollama or LM Studio.](docs/img/connections-map.svg)
 
 Use **Device only** to keep Hover’s model requests local. Check that your local server also runs offline. For hosted models, your provider’s rates and terms apply. [See the settings and supported providers](INTEGRATIONS.md#pick-a-configuration).
+
+#### Google sign-in
+
+**Google account → Antigravity CLI (`agy`) → Hover tools**
+
+1. Run `agy login` in your terminal and sign in with Google.
+2. In Hover, open **Console > Connections > Integrations > Local bridge**. For a first test, turn off **Desktop requests** and **Public web research**, then click **Start bridge**.
+3. Choose **Connect an MCP client > Antigravity CLI command**. Copy the command, run it in your terminal and restart `agy`.
+
+Ask Antigravity to **check Hover’s status**. This works without a Gemini API key. [Setup screenshot and test prompt](INTEGRATIONS.md#connect-the-antigravity-cli) · [Status check on AGY 1.6.1](docs/VERIFICATION.md#records) `V20`
+
+| If you want to… | Use |
+| --- | --- |
+| Read Gmail or Calendar in Hover | [Enable Google Workspace](INTEGRATIONS.md#connect-gmail-and-calendar), save settings, then click **Sign in with Google**. |
+| Use Gemini as Hover’s own model, for voice or for images | A Google AI Studio key (`GOOGLE_API_KEY`). Signing in to Antigravity only connects its agent to Hover’s tools. |
 
 ### 3. Open the command bar
 
@@ -180,8 +196,6 @@ Connect your main model and voice service separately. You can type with voice tu
 | Local (Ollama, LM Studio) | A loopback address such as `http://127.0.0.1:11434` | Checked with `qwen3:0.6b` `V14`. Small models plan poorly: expect to help them |
 
 Subscription modes run each vendor's own command line tool on your machine under your own sign-in. Hover never reads those tools' credential files. Automated use is subject to each vendor's terms. If in doubt, use an API key or a local model.
-
-**Antigravity.** In **Connections > Connect an MCP client**, copy the Antigravity CLI command. This lets the Antigravity agent use Hover’s desktop tools. Hover does not use Antigravity as its execution model. [Setup and sign-in details](INTEGRATIONS.md#connect-the-antigravity-cli).
 
 </details>
 

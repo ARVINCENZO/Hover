@@ -82,6 +82,16 @@ Try `http://127.0.0.1:11434` for native Ollama or `http://127.0.0.1:1234/v1` for
 
 A successful connection check proves a short text exchange. To check tool compatibility, choose **Safety** with a harmless visible button and request `Click Preview`. A model can support chat and still fail to return a valid structured action. Check the Activity view before enabling YOLO.
 
+## Connect Gmail and Calendar
+
+Install the [Google Workspace CLI](https://github.com/googleworkspace/cli) (`gws`). In Hover, open **Console > Connections > Integrations**, turn on **Enable Google Workspace** and click **Save settings**. Select **Sign in with Google** to grant read access to Gmail and Calendar.
+
+<p align="center">
+  <img src="docs/img/google-workspace.png" width="760" alt="Memory and Workspace with Enable Google Workspace on and the Sign in with Google button beneath it.">
+</p>
+
+If the button is missing, check the message under the switch. Hover hides it when the CLI is missing, Workspace is disabled or you’re already signed in. For Antigravity, [sign in through its CLI](#connect-the-antigravity-cli).
+
 ## Connect an MCP client
 
 1. Put the app in its final location. Open **Connections > Integrations**. For a read-only first check, uncheck **Desktop requests** (checked by default) and leave **Public web research** off, then choose **Start bridge**.
@@ -91,6 +101,7 @@ A successful connection check proves a short text exchange. To check tool compat
 
 | Client | Copy format | Where it goes |
 | --- | --- | --- |
+| [Google Antigravity](#connect-the-antigravity-cli) | Antigravity CLI command | Run the copied command in your terminal, then restart `agy`. |
 | Codex | Codex TOML | Merge the `mcp_servers.reflexdesk` table into the active profile's `config.toml`. |
 | Claude Code | Desktop client JSON | Merge the `reflexdesk` entry under `mcpServers` in the project's `.mcp.json`. Review project approval in the client. |
 | Other desktop clients using `mcpServers` | Desktop client JSON | Merge the entry into the client's MCP settings. |
@@ -101,17 +112,29 @@ The generated configuration includes a local executable path. Keep that machine-
 
 ### Connect the Antigravity CLI
 
-Google's Antigravity terms permit running the unmodified Antigravity agent through its supported interfaces, including MCP servers, and prohibit using it as a raw model behind another program's own agent loop. Hover therefore does not use Antigravity as an execution model. The supported direction is the other one: the Antigravity agent uses Hover's tools.
+You give the prompt to Antigravity. It calls Hover’s tools over the local MCP bridge. Your Google sign-in stays with Antigravity. Hover still uses the model selected in **Connections > Execution** for its own tasks.
 
-Start the bridge, choose **Connect an MCP client**, pick **Antigravity CLI command** and run the line it gives you. It has this shape:
+1. Install the [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli). In a terminal, run `agy login` and sign in with Google. If you’re already signed in, check with [`agy login --status`](https://antigravity.google/docs/cli/reference/).
+2. In Hover, go to **Console > Connections > Integrations > Local bridge**. For a first check, turn off **Desktop requests**, leave **Public web research** off and click **Start bridge**.
+3. Choose **Connect an MCP client**. Set **Format** to **Antigravity CLI command** and click **Copy**. Run the copied line in your terminal. Use the path Hover gives you, which depends on where you built or installed it.
+
+<p align="center">
+  <img src="docs/img/antigravity.png" width="490" alt="Connect an MCP client with Antigravity CLI command selected and the Copy button at the bottom right.">
+</p>
+
+For example, a Mac with Hover in Applications uses this command.
 
 ```sh
 agy mcp add reflexdesk -- '/Applications/Hover.app/Contents/MacOS/reflexdesk' mcp
 ```
 
-Antigravity runs under your own Google sign-in. Hover never sees it. Each desktop request the agent makes needs your approval in Hover, in every mode. Decision 2, Gemini voice and Studio images are separate Google API features and still need `GOOGLE_API_KEY`.
+Run `agy mcp list` and look for `reflexdesk`, Hover’s server name. Start a new `agy` session and try this prompt.
 
-`agy mcp add` registration with this command format was verified live on `agy` 1.5.22. A live authenticated prompt turn calling Hover tools has not been exercised yet: see `docs/VERIFICATION.md`.
+> Use the reflexdesk status tool to tell me whether Hover is idle.
+
+When Hover has no task running, expect `state: idle`. This check needs no Gemini API key. [Verification record V20](docs/VERIFICATION.md#records) covers a signed-in status call with desktop and web access off.
+
+To allow desktop requests, stop the bridge, enable **Desktop requests**, start the bridge again and reconnect Antigravity. You approve each desktop action in Hover, even in YOLO mode.
 
 ### About subscription sign-ins
 
