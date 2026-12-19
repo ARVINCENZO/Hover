@@ -31,6 +31,7 @@ mod displays;
 mod grok;
 mod launch;
 mod post_tabs;
+pub mod preview;
 mod ranking;
 #[cfg(feature = "desktop")]
 mod retail;
@@ -499,6 +500,122 @@ fn looks_like_image_request(goal: &str) -> bool {
     wants_create && image_word && !crate::controls::image_instructions(q)
 }
 
+/// Rules that settle a lane locally, before any model is asked.
+pub(crate) fn local_route(goal: &str) -> Option<(Lane, bool)> {
+    if direct_gesture(goal) {
+        return Some((Lane::DesktopReflex, false));
+    }
+    if let Some(lane) = writing_request(goal) {
+        return Some((lane, lane == Lane::DesktopReflex));
+    }
+    if looks_like_image_request(goal) {
+        return Some((Lane::DirectToolWorkspace, false));
+    }
+    if discovery::web_task(goal) {
+        return Some((Lane::FirecrawlResearch, false));
+    }
+    if plain_question(goal) || crate::controls::image_instructions(goal) {
+        return Some((Lane::VoiceAnswerOnly, false));
+    }
+    if looks_like_desktop_nav(goal) {
+        return Some((Lane::DesktopReflex, true));
+    }
+    let plain = goal.trim().to_lowercase();
+    if ["hi", "hello", "hey", "thanks", "thank you"].contains(&plain.trim_end_matches(['!', '.']))
+        || (plain.ends_with('?')
+            && ![
+                "click",
+                "screen",
+                "window",
+                "desktop",
+                "open ",
+                "create ",
+                "launch ",
+                "search ",
+                "scrape",
+                "this page",
+                "you see",
+                "make ",
+                "type ",
+                "remember",
+                "recall",
+            ]
+            .iter()
+            .any(|w| plain.contains(w)))
+    {
+        return Some((Lane::VoiceAnswerOnly, false));
+    }
+    None
+}
+
+/// Keyword lane used only when Decision 2 is unavailable and no local rule matched.
+pub(crate) fn keyword_route(goal: &str) -> (Lane, bool) {
+    let q = goal.to_lowercase();
+    let lane = if [
+        "search the web",
+        "scrape ",
+        "web research",
+        "dataset",
+        "into a csv",
+        "find companies",
+    ]
+    .iter()
+    .any(|s| q.contains(s))
+    {
+        Lane::FirecrawlResearch
+    } else if ["explain ", "what is ", "why ", "who is ", "what are "]
+        .iter()
+        .any(|s| q.starts_with(s))
+    {
+        Lane::VoiceAnswerOnly
+    } else if q.starts_with("code ") {
+        Lane::CodingAgentHandoff
+    } else if [
+        "type ",
+        "drag ",
+        "double click",
+        "double-click",
+        "shortcut",
+        "move ",
+        "press ",
+        "select ",
+        "paste ",
+        "scroll ",
+        "click ",
+        "tap ",
+        "show ",
+        "close ",
+        "switch ",
+        "mark ",
+        "read ",
+        "find ",
+        "can you click ",
+    ]
+    .iter()
+    .any(|w| q.starts_with(w))
+    {
+        Lane::DesktopReflex
+    } else {
+        Lane::VoiceAnswerOnly
+    };
+    (
+        lane,
+        [
+            " then ",
+            " and ",
+            "type ",
+            "drag ",
+            "double click",
+            "shortcut",
+            "open ",
+            "go on ",
+            "go to ",
+        ]
+        .iter()
+        .any(|v| q.contains(v)),
+    )
+}
+
 pub struct Network;
 #[async_trait]
 impl Brain for Network {
@@ -584,49 +701,8 @@ impl Brain for Network {
         goal: &str,
         planning: &PlanningContext,
     ) -> Result<(Lane, bool)> {
-        if direct_gesture(goal) {
-            return Ok((Lane::DesktopReflex, false));
-        }
-        if let Some(lane) = writing_request(goal) {
-            return Ok((lane, lane == Lane::DesktopReflex));
-        }
-        if looks_like_image_request(goal) {
-            return Ok((Lane::DirectToolWorkspace, false));
-        }
-        if discovery::web_task(goal) {
-            return Ok((Lane::FirecrawlResearch, false));
-        }
-        if plain_question(goal) || crate::controls::image_instructions(goal) {
-            return Ok((Lane::VoiceAnswerOnly, false));
-        }
-        if looks_like_desktop_nav(goal) {
-            return Ok((Lane::DesktopReflex, true));
-        }
-        let plain = goal.trim().to_lowercase();
-        if ["hi", "hello", "hey", "thanks", "thank you"]
-            .contains(&plain.trim_end_matches(['!', '.']))
-            || (plain.ends_with('?')
-                && ![
-                    "click",
-                    "screen",
-                    "window",
-                    "desktop",
-                    "open ",
-                    "create ",
-                    "launch ",
-                    "search ",
-                    "scrape",
-                    "this page",
-                    "you see",
-                    "make ",
-                    "type ",
-                    "remember",
-                    "recall",
-                ]
-                .iter()
-                .any(|w| plain.contains(w)))
-        {
-            return Ok((Lane::VoiceAnswerOnly, false));
+        if let Some(route) = local_route(goal) {
+            return Ok(route);
         }
         if c.can_decide()? {
             let (lane, plan, u) = decision::task_route(
@@ -637,70 +713,7 @@ impl Brain for Network {
             c.record(&u)?;
             Ok((lane, plan))
         } else {
-            let q = goal.to_lowercase();
-            let lane = if [
-                "search the web",
-                "scrape ",
-                "web research",
-                "dataset",
-                "into a csv",
-                "find companies",
-            ]
-            .iter()
-            .any(|s| q.contains(s))
-            {
-                Lane::FirecrawlResearch
-            } else if ["explain ", "what is ", "why ", "who is ", "what are "]
-                .iter()
-                .any(|s| q.starts_with(s))
-            {
-                Lane::VoiceAnswerOnly
-            } else if q.starts_with("code ") {
-                Lane::CodingAgentHandoff
-            } else if [
-                "type ",
-                "drag ",
-                "double click",
-                "double-click",
-                "shortcut",
-                "move ",
-                "press ",
-                "select ",
-                "paste ",
-                "scroll ",
-                "click ",
-                "tap ",
-                "show ",
-                "close ",
-                "switch ",
-                "mark ",
-                "read ",
-                "find ",
-                "can you click ",
-            ]
-            .iter()
-            .any(|w| q.starts_with(w))
-            {
-                Lane::DesktopReflex
-            } else {
-                Lane::VoiceAnswerOnly
-            };
-            Ok((
-                lane,
-                [
-                    " then ",
-                    " and ",
-                    "type ",
-                    "drag ",
-                    "double click",
-                    "shortcut",
-                    "open ",
-                    "go on ",
-                    "go to ",
-                ]
-                .iter()
-                .any(|v| q.contains(v)),
-            ))
+            Ok(keyword_route(goal))
         }
     }
     async fn plan(

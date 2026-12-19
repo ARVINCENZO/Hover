@@ -127,7 +127,7 @@ pub(super) fn source_correction(input: &str) -> Option<TargetDisplay> {
     .flatten()
 }
 
-fn open_target(input: &str) -> Result<Option<(TargetDisplay, navigation::Navigation)>> {
+pub(super) fn open_target(input: &str) -> Result<Option<(TargetDisplay, navigation::Navigation)>> {
     let Some((target, range)) = qualifier(input) else {
         return Ok(None);
     };
@@ -240,6 +240,9 @@ enum WindowProcedure {
     Hide(String),
 }
 
+pub(super) fn is_window_procedure(input: &str) -> bool {
+    parse_window_procedure(input).is_some()
+}
 fn parse_window_procedure(input: &str) -> Option<WindowProcedure> {
     let q = crate::controls::command(input).to_ascii_lowercase();
     if let Some(rest) = q.strip_prefix("hide ") {
