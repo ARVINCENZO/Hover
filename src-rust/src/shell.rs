@@ -1711,7 +1711,10 @@ fn windows(app: &AppHandle) -> Result<()> {
             }
         };
         let win = builder.build()?;
-        if id == "overlay" {
+        // The overlay only draws target highlights during desktop control.
+        // GTK aborts when a window that has never been shown is made
+        // click-through, and a host without desktop control never shows it.
+        if id == "overlay" && crate::platform::capabilities().desktop_control {
             win.set_ignore_cursor_events(true)?;
         }
     }
