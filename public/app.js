@@ -1713,11 +1713,22 @@ async function init() {
     }
   })
 }
+// An automated launch check asks for proof that this view really started.
+const reportReady = (ready, error) => {
+  if (!state?.smoke || !(floating || main)) return
+  const missing = [...document.querySelectorAll('use')].filter((node) => {
+    const id = (node.getAttribute('href') || '').slice(1)
+    return !id || !document.getElementById(id)
+  }).length
+  send('smoke_ready', { ready, missing_icons: missing, error: error ? String(error.message || error) : '' }).catch(() => {})
+}
 init()
   .then(() => {
     document.body.dataset.ready = 'true'
+    reportReady(true)
   })
   .catch((e) => {
     document.body.dataset.ready = 'failed'
     notify(e, true)
+    reportReady(false, e)
   })

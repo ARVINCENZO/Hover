@@ -15,8 +15,89 @@ pub(crate) use windows::region;
 #[cfg(windows)]
 pub use windows::Native;
 #[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) mod unsupported;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub use unsupported::Native;
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn region() -> String {
     String::new()
+}
+
+/// What this build can do on this operating system. The interface, error
+/// text, `doctor` and the documentation's status matrix all read this one
+/// table, so a feature is never offered where no adapter exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Capabilities {
+    pub platform: &'static str,
+    /// Read another application's controls and send it clicks and keys.
+    pub desktop_control: bool,
+    /// Pause on physical input and stop on a double Escape.
+    pub takeover_monitor: bool,
+    pub screen_capture: bool,
+    /// Open and close groups of browser tabs with verified identities.
+    pub tab_batches: bool,
+    pub displays: bool,
+    pub window_actions: bool,
+    pub system_commands: bool,
+    pub grok_composer: bool,
+    pub credential_store: bool,
+    pub global_shortcut: bool,
+    pub content_protection: bool,
+}
+
+pub fn capabilities() -> Capabilities {
+    #[cfg(target_os = "macos")]
+    {
+        Capabilities {
+            platform: "macos",
+            desktop_control: true,
+            takeover_monitor: true,
+            screen_capture: true,
+            tab_batches: true,
+            displays: true,
+            window_actions: true,
+            system_commands: true,
+            grok_composer: true,
+            credential_store: true,
+            global_shortcut: true,
+            content_protection: true,
+        }
+    }
+    #[cfg(windows)]
+    {
+        Capabilities {
+            platform: "windows",
+            desktop_control: true,
+            takeover_monitor: true,
+            screen_capture: true,
+            tab_batches: false,
+            displays: false,
+            window_actions: false,
+            system_commands: false,
+            grok_composer: false,
+            credential_store: true,
+            global_shortcut: true,
+            content_protection: true,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Capabilities {
+            platform: "linux",
+            desktop_control: false,
+            takeover_monitor: false,
+            screen_capture: false,
+            tab_batches: false,
+            displays: false,
+            window_actions: false,
+            system_commands: false,
+            grok_composer: false,
+            credential_store: false,
+            // Wayland compositors do not let an application register one.
+            global_shortcut: std::env::var_os("WAYLAND_DISPLAY").is_none(),
+            content_protection: false,
+        }
+    }
 }
 
 /// A local check of the foreground application and its current document.
@@ -75,6 +156,10 @@ pub struct Display {
 }
 
 pub trait DesktopDriver: Send + Sync + 'static {
+    /// What this driver can do. Test drivers override it to model another host.
+    fn supports(&self) -> Capabilities {
+        capabilities()
+    }
     fn release_capture(&self) {}
     fn permissions(&self) -> Permissions;
     fn drive_ready(&self) -> bool {

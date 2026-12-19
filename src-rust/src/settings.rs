@@ -447,6 +447,7 @@ pub const SERVICES: [&str; 6] = [
     "openai",
     "compatible",
 ];
+#[cfg(any(windows, target_os = "macos"))]
 const SERVICE: &str = "app.reflexdesk.desktop";
 #[cfg(target_os = "macos")]
 mod vault {
@@ -538,16 +539,45 @@ pub fn private_dir(p: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// `HOVER_DATA_DIR` selects an isolated profile: its own data folder, its
+/// own instance lock, no OS credential store and no `~/.env`. It exists so a
+/// second copy can run for testing, or a first try can happen, without
+/// touching the default profile. A value that is not an absolute path is a
+/// hard error. It never falls back to the default profile.
+pub fn isolated_dir() -> Option<PathBuf> {
+    let raw = std::env::var_os("HOVER_DATA_DIR").filter(|v| !v.is_empty())?;
+    let path = PathBuf::from(raw);
+    assert!(
+        path.is_absolute(),
+        "HOVER_DATA_DIR must be an absolute path"
+    );
+    Some(path)
+}
 pub fn data_dir() -> PathBuf {
-    dirs::data_local_dir()
-        .expect("User application data")
-        .join("ReflexDesk")
+    isolated_dir().unwrap_or_else(|| {
+        dirs::data_local_dir()
+            .expect("User application data")
+            .join("ReflexDesk")
+    })
+}
+/// The OS credential store belongs to the default profile only.
+pub fn use_vault() -> bool {
+    isolated_dir().is_none() && crate::platform::capabilities().credential_store
+}
+/// The environment file this profile reads keys from, if any.
+fn env_file() -> Option<PathBuf> {
+    if isolated_dir().is_some() {
+        return std::env::var_os("HOVER_ENV_FILE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute());
+    }
+    dirs::home_dir().map(|p| p.join(".env"))
 }
 type EnvCache = (PathBuf, Option<(SystemTime, u64)>, HashMap<String, String>);
 static HOME_ENV_CACHE: LazyLock<Mutex<Option<EnvCache>>> = LazyLock::new(|| Mutex::new(None));
 
 fn load_home_env() -> HashMap<String, String> {
-    let Some(path) = dirs::home_dir().map(|p| p.join(".env")) else {
+    let Some(path) = env_file() else {
         return HashMap::new();
     };
     let stamp = fs::metadata(&path)

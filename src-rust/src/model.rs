@@ -811,6 +811,16 @@ pub struct Permissions {
 
 impl Permissions {
     pub fn control_issue(&self) -> &'static str {
+        if !crate::platform::capabilities().desktop_control {
+            return "Desktop control is not available on this operating system yet. Chat, research, Studio, memory and voice still work.";
+        }
+        if cfg!(windows) {
+            return if !self.monitor {
+                "The input monitor that pauses Hover when you move the mouse or type is not running. Restart Hover."
+            } else {
+                "Bring the window you want to control to the front, then try again."
+            };
+        }
         if !self.accessibility {
             "Open Desktop setup to allow Accessibility for this copy of Hover."
         } else if !self.monitor_allowed && !self.monitor {

@@ -902,6 +902,30 @@ impl Desktop {
             "This surface has no controls"
         );
         match op {
+            "smoke_ready" => {
+                let path = smoke_file().context("No readiness check was requested")?;
+                // Written only after a webview ran its start-up code and
+                // completed a round trip, so a blank or crashed view cannot pass.
+                let receipt = json!({
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "surface": label,
+                    "ready": data["ready"] == true,
+                    "missing_icons": data["missing_icons"].as_u64().unwrap_or(u64::MAX),
+                    "error": crate::model::short(data["error"].as_str().unwrap_or_default(), 200),
+                    "database": settings::data_dir().join("workspace.sqlite").is_file(),
+                    "supports": crate::platform::capabilities(),
+                    "permissions": rt.device.permissions(),
+                    "executor": rt.preferences().executor(),
+                    "elapsed_ms": STARTED.elapsed().as_millis() as u64,
+                });
+                let tmp = tempfile::NamedTempFile::new_in(settings::data_dir())?;
+                std::fs::write(tmp.path(), receipt.to_string())?;
+                tmp.persist(&path)?;
+                if settings::env_flag("HOVER_SMOKE_EXIT") {
+                    app.exit(if receipt["ready"] == true { 0 } else { 3 });
+                }
+                return Ok(json!({"acked":true}));
+            }
             "snapshot" => {
                 if !rt.device.permissions().monitor {
                     let _ = rt.device.monitor(rt.lock.clone());
@@ -910,6 +934,9 @@ impl Desktop {
                 v["shortcut"] = json!(*self.shortcut.lock().unwrap());
                 v["widget_width"] = json!(place(app).width.unwrap_or(BAR.0 as u64).clamp(316, 640));
                 v["native_glass"] = json!(cfg!(target_os = "macos"));
+                v["supports"] = json!(crate::platform::capabilities());
+                v["isolated_profile"] = json!(settings::isolated_dir().is_some());
+                v["smoke"] = json!(smoke_file().is_some());
                 #[cfg(target_os = "macos")]
                 {
                     v["can_reveal"] = json!(running_bundle().is_some());
@@ -1668,7 +1695,7 @@ fn windows(app: &AppHandle) -> Result<()> {
 }
 fn startup(app: &AppHandle) -> Result<()> {
     let dir = settings::data_dir();
-    let (mut prefs, keys) = settings::load_prefs_and_keys(&dir, true);
+    let (mut prefs, keys) = settings::load_prefs_and_keys(&dir, settings::use_vault());
     if prefs.agent_id.is_empty() {
         prefs.agent_id = keys.agent.clone();
     }
@@ -1702,7 +1729,7 @@ fn startup(app: &AppHandle) -> Result<()> {
     app.manage(Desktop {
         place: Mutex::new(WidgetPlace::load()),
         rt: rt.clone(),
-        connections: Connections::new(true),
+        connections: Connections::new(settings::use_vault()),
         voice: voice.clone(),
         link: Default::default(),
         receipts: Default::default(),
@@ -1781,6 +1808,7 @@ fn startup(app: &AppHandle) -> Result<()> {
         let mut stopped = 0;
         let mut seq = rt.lock.sequence();
         let mut last_reconcile = std::time::Instant::now();
+        #[cfg(target_os = "macos")]
         let mut was_widget_active = true;
         let mut permissions = device.permissions();
         loop {
@@ -1924,11 +1952,58 @@ fn startup(app: &AppHandle) -> Result<()> {
     reveal_widget(app);
     Ok(())
 }
+static STARTED: std::sync::LazyLock<std::time::Instant> =
+    std::sync::LazyLock::new(std::time::Instant::now);
+/// A readiness receipt for automated launch checks. Honored only for an
+/// isolated profile, so it can never write into the default one.
+fn smoke_file() -> Option<std::path::PathBuf> {
+    settings::isolated_dir()?;
+    std::env::var_os("HOVER_SMOKE_FILE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+/// One running copy per isolated data folder. The handle lives for the process.
+fn profile_lock(dir: &std::path::Path) -> Result<()> {
+    static LOCKS: Mutex<Vec<std::fs::File>> = Mutex::new(Vec::new());
+    settings::private_dir(dir)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("instance.lock"))?;
+    file.try_lock()
+        .map_err(|_| anyhow::anyhow!("Another copy of Hover is already using this data folder"))?;
+    LOCKS.lock().unwrap().push(file);
+    Ok(())
+}
+#[cfg(test)]
+mod profile_tests {
+    #[test]
+    fn one_copy_per_isolated_data_folder() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        assert!(super::profile_lock(first.path()).is_ok());
+        assert!(super::profile_lock(first.path()).is_err());
+        assert!(super::profile_lock(second.path()).is_ok());
+    }
+}
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let _ = *STARTED;
+    // The single-instance plugin is keyed by application identifier, so it
+    // would hand an isolated profile's launch to the running default copy.
+    // An isolated profile takes a lock inside its own folder instead.
+    let mut builder = tauri::Builder::default();
+    if let Some(dir) = settings::isolated_dir() {
+        if let Err(error) = profile_lock(&dir) {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    } else {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             reveal_widget(app)
-        }))
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![control])
         .setup(|app| {

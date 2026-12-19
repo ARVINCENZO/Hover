@@ -3,6 +3,7 @@ pub mod accounts;
 pub mod connections;
 pub mod controls;
 pub mod decision;
+pub mod doctor;
 pub mod endpoint;
 pub mod firecrawl;
 pub mod guard;

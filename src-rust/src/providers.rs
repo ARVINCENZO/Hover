@@ -133,6 +133,15 @@ pub fn cli(name: &str) -> Result<Command> {
         "USERNAME",
         "HOMEDRIVE",
         "HOMEPATH",
+        // Linux command line tools keep their sign-in under these.
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
     ] {
         if let Some(v) = std::env::var_os(n) {
             command.env(n, v);

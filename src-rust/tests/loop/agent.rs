@@ -28,8 +28,16 @@ struct Device {
     new_windows: AtomicBool,
     closed_tabs: Mutex<Vec<u64>>,
     extra_tabs: Mutex<Vec<u64>>,
+    /// Models a host with desktop control but no browser tab adapter.
+    no_tab_adapter: bool,
 }
 impl DesktopDriver for Device {
+    fn supports(&self) -> reflexdesk::platform::Capabilities {
+        reflexdesk::platform::Capabilities {
+            tab_batches: !self.no_tab_adapter,
+            ..reflexdesk::platform::capabilities()
+        }
+    }
     fn permissions(&self) -> Permissions {
         let mut p = self.window.permissions();
         if self.offline_monitor {
@@ -592,6 +600,35 @@ async fn top_headlines_open_only_the_current_pages_named_section() {
     );
     assert!(lab.plan.post_evidence.lock().unwrap().is_empty());
     assert!(lab.screens().is_empty());
+}
+
+#[tokio::test]
+async fn a_host_without_a_tab_adapter_hands_link_batches_to_the_planner() {
+    // Windows and Linux have no verified browser adapter. The request must
+    // reach the ordinary planner, never a question about displays.
+    let lab = Scenario::new(
+        Device {
+            no_tab_adapter: true,
+            ..Default::default()
+        },
+        vec![],
+        screen(),
+    );
+    *lab.rt.mode.lock().unwrap() = Mode::Yolo;
+    let outcome = lab.run("open all the top headlines in new tabs").await;
+    let text = match &outcome {
+        Ok(value) => value.to_string(),
+        Err(error) => error.to_string(),
+    };
+    assert!(
+        !text.contains("display") && !text.contains("Bring the source page"),
+        "{text}"
+    );
+    assert!(lab.d.destinations.lock().unwrap().is_empty());
+    assert!(
+        !lab.screens().is_empty(),
+        "the planner should have been asked: {text}"
+    );
 }
 
 #[tokio::test]

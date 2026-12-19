@@ -536,6 +536,11 @@ impl Run<'_> {
             skool,
             display,
         } = request;
+        // Verified tab batches need a browser adapter. Without one, let the
+        // ordinary planner try instead of asking which display to read.
+        if !self.engine.device.supports().tab_batches {
+            return Ok(None);
+        }
         ensure!(
             self.mode != Mode::Background,
             "Choose a desktop mode to open browser tabs"

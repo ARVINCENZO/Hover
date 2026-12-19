@@ -3,9 +3,11 @@
 use crate::{model::Step, youtube::VideoQuery};
 use regex::Regex;
 use reqwest::Url;
+use std::sync::LazyLock;
+#[cfg(target_os = "macos")]
 use std::{
     collections::HashMap,
-    sync::{LazyLock, RwLock},
+    sync::RwLock,
     time::{Duration, Instant},
 };
 

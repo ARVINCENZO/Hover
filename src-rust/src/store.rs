@@ -65,8 +65,8 @@ fn cosine_blob(query: &[f32], query_norm: f32, blob: &[u8]) -> f64 {
         }
         let mut dot = 0.0f32;
         let mut norm_sq = 0.0f32;
-        for (a, chunk) in query.iter().zip(raw.chunks_exact(4)) {
-            let b = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (a, chunk) in query.iter().zip(raw.as_chunks::<4>().0) {
+            let b = f32::from_le_bytes(*chunk);
             dot += a * b;
             norm_sq += b * b;
         }
