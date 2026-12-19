@@ -2,6 +2,38 @@
 
 All notable changes to Hover are documented here.
 
+## [Unreleased] - release hardening, 2026-12-19
+
+### Honest platform status
+- Linux now builds and starts, with desktop control reported as unavailable. See `docs/LINUX.md`.
+- `platform::capabilities()` states what each operating system supports. The interface, error text, `reflexdesk doctor` and the README matrix all read it.
+- Windows: capture no longer refuses every maximized or snapped window, hidden, cloaked and click-through windows are no longer treated as occluders, and a title change mid-scan is no longer a "different window". The global shortcut defaults to Ctrl+Alt+Space off macOS. Windows desktop control has still not been run on a real desktop.
+- CI gained an Ubuntu job, a pinned toolchain and a launch check on every system that passes only when the interface reports ready. Steps run under bash so a failing test can no longer pass on Windows.
+
+### Decision 2
+- Every reply carries a trace of the models that answered, why, how long they took and what they cost, plus every time a model was not asked. The interface shows it next to the reply.
+- Decision 2 now classifies requests that no local rule recognizes, from a fixed list of intents that each map to an existing procedure. On 60 fresh requests, local rules alone recognized 26 and the classifier 57.
+- A literal click no longer starts the main model. A Decision 2 outage lets the main model stand in under review in Safety mode and is refused in YOLO mode. A safety refusal is final. A spent budget degrades instead of failing the task.
+- The clarity rubric's "several plausible matches" level now escalates. Only Decision 2's scores can waive review of a link or search entry.
+- `decision_bench`, `decision_eval`, `routing_eval`, `provider_check` and `native_check` examples reproduce the measurements in `docs/DECISION-2.md`.
+
+### First run and providers
+- `HOVER_DATA_DIR` runs an isolated profile with its own data, instance lock and no access to saved keys. `reflexdesk doctor` reports what Hover can see.
+- First-run defaults come from what is installed. The bar says "Set up a model" until one is ready.
+- A text-only model that rejects a screenshot is asked again without it.
+- Connect an MCP client offers an Antigravity CLI command.
+
+### Voice and interface
+- Voice meters keep moving while the Voice workspace hides the widget, analysers drain into a silent sink, and the renderer idles at rest.
+- Closing the Console during a Voice session brings the widget back instead of leaving a live call with no window.
+- Microphone failures are explained in plain words, and an unplugged saved microphone falls back to the default.
+- Three icons the Voice workspace used were missing from the sprite. The asset build now fails when an icon is referenced but not included.
+
+### Understanding requests
+- One normalizer strips conversational lead-ins and trailing politeness for every local rule.
+- Workflow save and list, stop, memory, volume, appearance, window tiling, tab batches and Grok hand-off accept ordinary phrasing. "Pause the music" no longer stops Hover, "remember when ..." is no longer stored as a memory, and "make the image warmer" no longer starts a paid generation.
+- Tab batches accept results, videos, repositories and other list items and any of six named feeds.
+
 ## [0.8.10] - 2026-12-18
 
 ### Initial Open-Source Release

@@ -84,6 +84,24 @@ A successful connection check proves a short text exchange. To check tool compat
 
 The generated configuration includes a local executable path. Keep that machine-specific configuration private. Use the shipped stdio relay for clients that cannot rotate a bearer token. The relay reads the private descriptor at startup.
 
+### Connect the Antigravity CLI
+
+Google's Antigravity terms permit running the unmodified Antigravity agent through its supported interfaces, including MCP servers, and prohibit using it as a raw model behind another program's own agent loop. Hover therefore does not use Antigravity as an execution model. The supported direction is the other one: the Antigravity agent uses Hover's tools.
+
+Start the bridge, choose **Connect an MCP client**, pick **Antigravity CLI command** and run the line it gives you. It has this shape:
+
+```sh
+agy mcp add reflexdesk -- '/Applications/Hover.app/Contents/MacOS/reflexdesk' mcp
+```
+
+Antigravity runs under your own Google sign-in. Hover never sees it. Each desktop request the agent makes needs your approval in Hover, in every mode. Decision 2, Gemini voice and Studio images are separate Google API features and still need `GOOGLE_API_KEY`.
+
+The command format was checked against `agy` 1.5.22. The end-to-end path has not been exercised yet: see `docs/VERIFICATION.md`.
+
+### About subscription sign-ins
+
+Codex and Claude modes run the vendor's own command line tool on your machine, one call at a time, with tools and file access switched off and a scrubbed environment. Hover does not read, copy or store those tools' credentials. Whether a subscription may be used for automated work is set by each vendor's terms, which change. If you are unsure, use an API key or a local model.
+
 ### Connect Claude Code in a private project scope
 
 For a local registration in the current project, open the app, enable the bridge and use the executable path shown under Integrations. On macOS with the app in Applications, these commands register the stdio relay, check its status and leave the shared project file alone.

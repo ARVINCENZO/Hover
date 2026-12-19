@@ -17,7 +17,8 @@
     "audit:ui": "node scripts/audit.mjs",
     "bundle": "node scripts/bundle.mjs",
     "bundle:nsis": "node scripts/bundle.mjs --from-portable",
-    "check:installer": "node scripts/bundle.mjs --check"
+    "check:installer": "node scripts/bundle.mjs --check",
+    "check:claims": "node scripts/check-claims.mjs"
   },
   "dependencies": {
     "@fishaudio/agent-client": "1.2.1",

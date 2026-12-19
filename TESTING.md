@@ -26,7 +26,7 @@ cargo check --locked --manifest-path src-rust/Cargo.toml --no-default-features -
 ```
 
 What this verifies:
-- **Node unit suite (`npm test`):** 58 tests covering audio framing/AEC, Duplex WebRTC/WebSocket state machines, voice receipts, MCP config generation, diff patching, accessibility prompts, and desktop idle logic.
+- **Node unit suite (`npm test`):** covering audio framing/AEC, Duplex WebRTC/WebSocket state machines, voice receipts, MCP config generation, diff patching, accessibility prompts, and desktop idle logic.
 - **Installer staging (`npm run check:installer`):** Confirms that the packaged installer exposes only the single desktop executable.
 - **Rust suite (`cargo test`):** Unit, boundary, desktop-loop, and transport regression tests covering `guard.rs`, `store.rs`, `settings.rs`, `engine/`, `voice/`, `mcp.rs`, and `workflow.rs`.
 
@@ -82,3 +82,20 @@ python3 scripts/test-macos-signing.py
 ## 5. Opt-in Live Provider Checks
 
 The Cargo examples in `src-rust/examples/` (`audio_check`, `discovery`, `shop_check`, `workflow`) call live configured providers using keys from `~/.env` and can incur API charges. Run them explicitly only when testing live integrations.
+
+## 6. Launch, Platform and Measurement Checks
+
+| Command | What it proves | Needs |
+| --- | --- | --- |
+| `node scripts/launch-smoke.mjs src-rust/target/debug/reflexdesk` | The built app starts on a throwaway isolated profile and the interface itself reports ready. A blank or crashed view fails | A desktop session, or `xvfb-run` on Linux |
+| `scripts/linux-container-check.sh` | The Linux build compiles, lints, passes its tests and starts under a virtual display | Docker |
+| `cargo run --bin reflexdesk -- doctor` | Prints what this copy can do on this machine and which providers it can see | Nothing |
+| `cargo run --example routing_eval` | Scores the local routing rules on a frozen request set. Add `--decision` to include the Decision 2 intent check | A Google key for `--decision` |
+| `cargo test --test decision_trace` | The real router against mock Decision and model services: when each is asked, and that failures never weaken review | Nothing |
+| `cargo run --example decision_bench` | Decision 2 latency and cost with the app's own request | A Google key |
+| `cargo run --example decision_eval -- tests/fixtures/decision-heldout-frames.json` | Decision 2's answers and the guard's verdicts on labeled screens | A Google key |
+| `cargo run --example provider_check -- openrouter` or `-- local` | A plain, structured and image reply from a provider, and wrong-key handling | The provider |
+| `cargo run --example native_check -- /tmp/hover-fixture` | Real desktop control against a fixture window, with and without Decision 2 (macOS) | macOS permissions, see the file header |
+| `node scripts/check-claims.mjs` | Every evidence mark in the README names a row in `docs/VERIFICATION.md`, and no platform is overclaimed | Nothing |
+
+What each of these has shown so far is recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). The fixture sets under `src-rust/tests/fixtures` are labeled development or held-out. A held-out set is scored once.

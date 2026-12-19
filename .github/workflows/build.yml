@@ -66,6 +66,7 @@ jobs:
           npm run build
           npm test
           npm run check:installer
+          npm run check:claims
       - name: Test native backend and shared action policy
         shell: bash
         working-directory: src-rust
