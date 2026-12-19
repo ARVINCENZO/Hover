@@ -227,7 +227,7 @@ If you are on Windows, expect rough edges and please [report what you find](http
 
 If you came from the ChatGPT Skydive video, here’s what to expect when you try those demos.
 
-- **Windows and Linux were not tested on real machines.** See the table at the top.
+- **Windows and Linux were not tested on real machines.** See [platform status](#status-at-a-glance).
 - **The opening demos used a Mac, Chrome, Fish Audio, Firecrawl and a Google key**, all set up beforehand. Each of those is optional here, and each demo needs the service it used.
 - **The research and infographic demos had help.** The filming build carried a short note about the product being discussed, because speech recognition and web search both confuse its name with the sport. That note is not in this repo. Ask the same question here and you get what a general search returns.
 - **The live voice segment used a Fish agent tuned in the author's account** for faster interruption. A new account starts with Fish's defaults.
