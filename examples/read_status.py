@@ -19,8 +19,12 @@ async def read_status(executable: Path) -> dict:
     if executable.suffix.lower() == ".app":
         executable = executable / "Contents" / "MacOS" / "reflexdesk"
     executable = executable.expanduser().resolve(strict=True)
-    # The Windows test fixture uses a private directory in debug builds.
-    env = {k: os.environ[k] for k in ("RD_TEST_MCP_DIR",) if k in os.environ}
+    # The client library starts the relay with a short list of variables. Pass
+    # on the ones that decide where Hover keeps its data, so the relay looks
+    # in the same folder as the running app: a custom XDG data home on Linux,
+    # an isolated profile, or the Windows test fixture's private directory.
+    keep = ("RD_TEST_MCP_DIR", "XDG_DATA_HOME", "HOVER_DATA_DIR")
+    env = {k: os.environ[k] for k in keep if k in os.environ}
     launch = StdioServerParameters(command=str(executable), args=["mcp"], env=env)
     async with stdio_client(launch) as streams, ClientSession(*streams) as session:
         server = await session.initialize()
