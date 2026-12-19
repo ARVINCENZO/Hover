@@ -1,95 +1,126 @@
-# Mark's Guide to Reverse Engineering Almost Any AI Product
+# The Reverse-Engineering Mindset Playbook
 
-Every time a major lab drops a flashy demo, there is less software moat left than the launch video makes it look. You do not need to wait on a waitlist, upgrade to a $200/month tier, or get locked into one vendor's model to get 80% or more of the value in a version tailored to your own stack.
+**How to break apart almost any shiny AI product release and rebuild 80% of its value on your own stack.**
 
-This guide captures the exact 6-step playbook Mark walked through while building **Hover** (an open-source, voice-first desktop assistant inspired by OpenAI Skydive), plus copy-ready prompts you can paste straight into Claude Code, Codex, or Gemini/Antigravity.
+Going into 2027, there is barely any moat left for standalone AI software wrappers. When frontier cybersecurity models like Google DeepMind's Titanium score 99.2% on SRE-Bench (reverse-engineering real compiled binaries without source code, December 2026), the gap between watching a product launch video and owning a tailored open-source version of it has shrunk from months to a weekend.
 
----
-
-## The 6-Step Playbook
-
-### Step 1: Wait 24 to 48 hours, then deconstruct the shiny demo
-
-When a new AI feature launches, resist starting from a blank screen in hour one.
-
-1. **Wait 1 to 2 days** while the first wave of open-source rebuilds lands on GitHub.
-2. **Capture the official demo video or key frames** and feed them to Claude, Codex, or Gemini (or compare plans from all three).
-3. **Break the product into piece-parts**, not a monolith. Ask what each layer is actually responsible for:
-   - Screen observation (accessibility tree vs OCR vs video frames)
-   - Fast decision or routing layer (selecting a target and checking risk)
-   - Planning brain (multi-step reasoning and text answers)
-   - Voice layer (real-time full-duplex audio vs turn-based TTS)
-   - Structured tools (search, scraping, calendar, email, local files)
-   - Guardrails (human pause, kill switch, approval cards, private-window blocking)
-
-**Key insight:** Most "magic" launches are a clean orchestration of 4 to 6 commodity pieces plus one smart UX loop.
-
-### Step 2: Mine community gaps and cherry-pick open-source repos
-
-Once you have a piece-part map, do two quick searches:
-
-1. **Ask Grok or search X/Reddit/GitHub issues** for what real users wish the official product did differently (for Skydive, the top gaps were Windows/Linux support, bring-your-own AI subscriptions, granular desktop privacy like Incognito blocking, two-way live voice, and reusable workflow memory).
-2. **Audit the early open-source wave** instead of reinventing solved plumbing. For Hover, Mark had Grok inspect six open-source repos from the first wave (snapshot from December 16, 2026) and cherry-pick the strongest architectural ideas:
-
-| Repository | Language | Notable ideas studied (Dec 16, 2026 snapshot) |
-| --- | --- | --- |
-| [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) | Python | Split fast decision model from main planner; voice + screen macOS agent. |
-| [saadkamal/opensky](https://github.com/saadkamal/opensky) | JavaScript | Cross-platform desktop framing; offline Ollama + Whisper path; Codex / Gemini Live options. |
-| [EschatiaLabs/localdive](https://github.com/EschatiaLabs/localdive) | Python | Fully local modular split (listener, decision model, pointer/clicker, voice, LLM). |
-| [icodehq/icode-dive](https://github.com/icodehq/icode-dive) | Go | Floating command bar + unified console + target-anchored confirmation pill; bridges voice to coding agents. |
-| [lymvista/DeskDive](https://github.com/lymvista/DeskDive) | Rust | Native Rust performance, click-through HUD exclusion, emergency stop latency, stdio MCP server. |
-| [Valen-Team/open-skydive](https://github.com/Valen-Team/open-skydive) | JavaScript | Local ASR, OCR targeting, and step-by-step click approval. |
-
-*(Always review third-party repos yourself before installing or copying code, and respect each project's license.)*
-
-### Step 3: Build modularly and pick the path of least resistance
-
-Never hard-code one vendor into the center of your app. Keep every layer behind a clean interface so you can attach, detach, or swap any model or service in minutes.
-
-Just as important: **stop using browser clicking for tasks that already have a CLI, API, or MCP server.**
-
-| Task type | Slow, expensive way | Path of least resistance |
-| --- | --- | --- |
-| Deep web research | Click Google results, dismiss cookie banners, scroll pages | **Firecrawl** (scrapes clean pages and specialized datasets straight into a Research tab) |
-| Live flights, weather, docs, CRM | Burn vision tokens clicking a web form | **Dedicated CLI or MCP server** (structured JSON in one call) |
-| Gmail and Calendar | Click around browser tabs | **Google Workspace CLI (`gws`)** with explicit OAuth read scopes |
-| Native desktop UI without an API | No CLI exists | **Accessibility tree + fast decision model + native guardrails** |
-
-### Step 4: Bring your own subscriptions safely (without paying double)
-
-One of the biggest hidden costs of closed AI tools is paying for duplicate inference when you already pay for ChatGPT, Claude, or Google AI plans.
-
-1. **Study proven open-source CLI bridges:** Point Claude Code, Codex, or Gemini at open-source apps like **T3 Code** or **Orca** to see how they wrap official vendor CLIs (`codex`, `claude`, `agy`) safely.
-2. **Never scrape or copy private credential files.** Invoke the vendor's own CLI under the user's own sign-in with tools/file access disabled and a clean environment. (Always respect each provider's current terms of service; when in doubt, switch to an API key or a local model.)
-3. **Go deep on credits you already own:** If you are on a Google AI plan that includes monthly cloud credits, you can allocate those toward Gemini Live, Decision 2, or Nano Banana Studio image generation.
-4. **Always keep an escape hatch:** Support OpenAI/Anthropic/OpenRouter-compatible API endpoints plus local loopback servers (Ollama / LM Studio) with a **Device only** toggle.
-
-### Step 5: Wire fast specialized layers from official docs onto one shared tool rail
-
-Instead of letting your coding agent guess outdated API shapes from memory:
-
-1. **Point your AI directly at each service's current official docs** (Google Decisions API, Fish Agent SDK, Firecrawl API, Gemini Live API).
-2. **Pair fast specialized layers so the experience feels instant:**
-   - **Click and safety judge:** Google's **Gemini Decision 2** (`gemini-decision-2`) does not generate output tokens. It answers 5 typed questions in a single prefill pass (~150 ms documented latency, $0.10 per 1M input tokens): target match, destructive/external risk, prompt-injection check, previous-step verification, and match clarity. Your heavy main model only wakes up when you need planning or a written answer.
-   - **Full-duplex voice:** Use a real-time full-duplex layer like **Fish Audio Live 3** (via Fish Agent, ~186 ms decision latency per Fish Audio) or **Gemini Live Duplex** so the assistant listens while it speaks and handles mid-sentence cut-ins instead of acting like a walkie-talkie.
-3. **Share one tool rail between voice and text:** Whatever your assistant can do when you type (open tabs, click, save a workflow, run Firecrawl research, generate/edit in Studio), expose the exact same native tools to the voice session.
-4. **Add workflow memory:** When a multi-step task succeeds twice, offer to save a distilled blueprint of the working steps so the assistant does not rediscover the entire sequence from scratch next time.
-
-### Step 6: Test voice and multi-turn flows autonomously while you are away
-
-The hardest part of any voice-driven desktop agent is handoff quality: audio to text, interruptions, tool calls firing mid-sentence, and multi-turn state. Do not sit at your desk repeating the same test sentences 40 times.
-
-Use Mark's **speaker-to-mic simulated user loop**: have your coding agent speak scripted and adversarial user turns out of your computer speakers into your microphone while watching the app's backend logs, catching misfired tool calls, fixing code, and re-running automatically.
-
-See the complete step-by-step recipe and copy-ready prompt in [docs/VOICE-TESTING-PLAYBOOK.md](VOICE-TESTING-PLAYBOOK.md).
+This guide documents the exact mindset, 6-phase playbook, architectural decision ladders, and copy-ready prompts Mark Kashef used to build **Hover** (combining the best ideas from six open-source Skydive repos, a Jarvis-style assistant, Google Gemini Decision 2, Fish Audio Live 3 / Gemini Live, and Firecrawl).
 
 ---
 
-## Copy-Ready Prompts
+## Core Thesis: The 80% Rule
 
-### Prompt 1: Demo Deconstruction and Piece-Part Architecture Plan
+Most launch demos feel magical because they stitch 5 or 6 existing primitives behind one smooth user loop. When you evaluate any new AI feature, ask three questions before reaching for your credit card:
 
-Paste this into Claude Code, Codex, or Gemini along with a link, transcript, or key screenshots of any product demo you want to rebuild:
+1. **What are the piece-parts?** Every "all-in-one" desktop or web agent breaks down into capture, fast decision/routing, reasoning brain, voice or UI layer, structured tools, memory, and guardrails.
+2. **What is the 80% I actually use?** You rarely need a vendor's entire enterprise surface. Rebuilding the core 80% tailored to your own subscriptions, local files, and privacy rules beats waiting on a waitlist or upgrading to a $200/month tier.
+3. **Where is the vendor locking me in?** Closed tools usually lock three things together: the model you pay for, the voice/UI layer, and the telemetry/privacy boundary. Reverse-engineering lets you decouple all three.
+
+---
+
+## Phase 1: The 48-Hour Rule and Demo Deconstruction
+
+Resist opening a blank editor in hour one of a launch.
+
+1. **Wait 24 to 48 hours.** Within 12 to 48 hours of any major release, open-source vibe-coded rebuilds land on GitHub. Let the first wave expose OS permissions quirks, latency bottlenecks, and prompt-injection traps before you write line one.
+2. **Feed the official demo to your coding models.** Pass the launch video transcript, key screenshots, or feature breakdown to **Claude Code, Codex, and Gemini** (comparing plans across 2 or 3 models catches blind spots fast).
+3. **Map the 7-layer Piece-Part Matrix** instead of asking for "a clone of X":
+
+| Layer | Question to answer | How Hover solved it |
+| --- | --- | --- |
+| 1. Capture | How does it see context without burning tokens? | Local OS accessibility tree (control labels) first; optional low-res screenshots only when needed. |
+| 2. Fast Judge | What handles repetitive micro-decisions cheaply? | Google Gemini Decision 2 (`gemini-decision-2`, zero output tokens, ~150 ms documented latency, $0.10/1M input tokens). |
+| 3. Reasoning Brain | What plans multi-step work and writes answers? | Swappable: Codex CLI, Claude Code, API keys, OpenRouter, or local Ollama/LM Studio. |
+| 4. Voice / UX | How do you steer or interrupt in real time? | Floating command bar + full-duplex voice (Fish Audio Live 3 via Fish Agent or Gemini Live Duplex). |
+| 5. Structured Tools | Which jobs should skip GUI clicking entirely? | Firecrawl for deep research, Google Workspace CLI (`gws`), MCP bridge, Studio image tool. |
+| 6. Workflow Memory | How does it stop redoing A-to-Z discovery? | Offers to save a distilled workflow blueprint after a task succeeds twice. |
+| 7. Native Guardrails | What stays enforced even if a model hallucinates? | Local Rust guard: mouse/typing pause, double Escape hard stop, 45s Safety approval card, Incognito shield. |
+
+---
+
+## Phase 2: Community Gap Mining and Open-Source Repo Cherry-Picking
+
+Once you have a piece-part map, turn user complaints into your feature spec:
+
+1. **Run a Grok / X / GitHub gap scan:** Ask what early adopters hate or wish the official product supported. For OpenAI Skydive, the recurring gaps were Windows/Linux support, bringing existing AI subscriptions, granular desktop privacy (Incognito blocking), true two-way voice, and reusable workflow memory.
+2. **Audit the early open-source wave:** Instead of reinventing solved plumbing, inspect 3 to 6 early repos and cherry-pick their strongest architectural ideas (while respecting each repo's license). Here are the six repos Mark audited on December 16, 2026:
+
+| Repository | Stack | What to study and cherry-pick |
+| --- | --- | --- |
+| [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) | Python | Splitting a fast decision model from the main planner; voice + screen macOS loop. |
+| [saadkamal/opensky](https://github.com/saadkamal/opensky) | JavaScript | Cross-platform desktop framing; offline Ollama + Whisper route; Codex / Gemini Live options. |
+| [EschatiaLabs/localdive](https://github.com/EschatiaLabs/localdive) | Python | Clean local modular split across listener, decision model, pointer, voice, and LLM. |
+| [icodehq/icode-dive](https://github.com/icodehq/icode-dive) | Go | Floating bar + unified console + target-anchored confirm pill + coding agent bridge. |
+| [lymvista/DeskDive](https://github.com/lymvista/DeskDive) | Rust | Native Rust speed, click-through HUD exclusion, fast emergency stop, stdio MCP server. |
+| [Valen-Team/open-skydive](https://github.com/Valen-Team/open-skydive) | JavaScript | Local ASR, OCR targeting, and explicit step-by-step click approval. |
+
+*(Always inspect third-party code yourself before installing or adapting anything, and follow each license.)*
+
+---
+
+## Phase 3: Modular Architecture and the Path of Least Resistance
+
+Two rules separate a fragile weekend demo from a tool you actually keep using:
+
+### Rule A: Attach, detach, and swap every layer
+
+Never bury vendor SDK calls inside your UI or safety logic. Put every execution model, decision judge, voice engine, and research scraper behind a small adapter interface with explicit timeouts and fallbacks. When a better or cheaper model drops next month, swapping it should be a 10-minute adapter change, not a rewrite.
+
+### Rule B: Pick the path of least resistance (CLI/MCP before GUI clicking)
+
+The biggest flaw in computer-use hype is forcing a vision agent to click through websites that already have faster, cheaper, cleaner programmatic paths. Use this decision ladder from top to bottom:
+
+| Priority | Route | Best for | Why it wins |
+| --- | --- | --- | --- |
+| **1st choice** | **Direct CLI or local binary** | Files, git, Gmail/Calendar (`gws`), system commands, flights | Millisecond execution, zero vision tokens, deterministic output. |
+| **2nd choice** | **MCP server or clean API** | CRM, docs, databases, coding agents (`agy`, Claude Code, Codex) | Structured schemas, clear permission boundaries, easy logging. |
+| **3rd choice** | **Dedicated scraper / data catalog** | Deep web research, product comparisons, public datasets (Firecrawl) | Pulls clean markdown/tables without clicking cookie banners. |
+| **4th choice** | **Accessibility tree + fast decision model** | Native desktop apps that expose no CLI or API | Reads real button labels cleanly with low latency and local safety checks. |
+| **Last resort** | **Raw screenshot / pixel vision loop** | Canvas apps or unlabeled custom UIs | Highest token cost and latency; always wrap in strict approval guardrails. |
+
+---
+
+## Phase 4: Bring Your Own Subscriptions and Ecosystem Depth
+
+Paying for separate API inference when you already pay for ChatGPT, Claude, or Google AI plans kills daily adoption.
+
+1. **Wrap official CLIs safely (study T3 Code and Orca):** Point your coding agent at open-source apps like **T3 Code** or **Orca** to see how to invoke official vendor CLIs (`claude`, `codex`, `agy`) one call at a time under the user's own sign-in, with tools/file access turned off and a scrubbed environment. Never scrape, copy, or exfiltrate private credential files. Always respect each vendor's terms of service; if unsure, switch to an API key or local model.
+2. **Go deep on ecosystem credits you already pay for:** If you are on a Google AI plan that includes monthly cloud credits (for example, $40/month on the $100 tier or higher on top tiers), allocate those credits toward Gemini Decision 2, Gemini Live, or Nano Banana Studio image generation.
+3. **Keep a zero-cloud escape hatch:** Always include OpenAI/Anthropic/OpenRouter-compatible HTTPS endpoints plus local loopback support (Ollama at `127.0.0.1:11434`, LM Studio at `127.0.0.1:1234/v1`) with a hard **Device only** switch.
+
+---
+
+## Phase 5: Docs-Driven Specialized Layers and One Shared Tool Rail
+
+Do not let your coding agent guess fast-moving APIs from stale training data.
+
+1. **Feed current official docs directly to your agent:** Give it the live documentation for Google Decisions API (`gemini-decision-2`), Fish Agent SDK (Live 3), Gemini Live Duplex, or Firecrawl and require a local mock-server unit test before spending a cent on live calls.
+2. **Pair fast specialized layers so the UI feels instant:**
+   - **Zero-output-token click judge:** Google's **Gemini Decision 2** scores five questions in a single prefill pass (~150 ms documented latency, $0.10 per 1M input tokens): target match, external/destructive risk, prompt injection, previous-step verification, and match clarity. Your slower main model only wakes up for multi-step planning or written replies.
+   - **Full-duplex voice:** Pair that speed with **Fish Audio Live 3** (via Fish Agent, ~186 ms decision latency per Fish Audio) or **Gemini Live Duplex** so the assistant listens while it speaks and lets you cut in mid-sentence when it is steering your computer.
+3. **Unify voice and text onto one tool rail:** Never maintain separate tool definitions for voice and chat. Wire real-time audio into the exact same native tool dispatcher and Rust safety gate as typed commands.
+4. **Distill repeated tasks into saved workflows:** When a multi-step task succeeds twice, save a distilled blueprint of the working steps (similar to agent skills) so the planner starts from a verified cheat sheet instead of rediscovering every click from scratch.
+
+---
+
+## Phase 6: Autonomous Unattended Testing (The Speaker-to-Mic Loop)
+
+Where real-world rebuilds break is rarely the first hello-world demo. It is **multi-turn handoffs**: audio-to-text timing, mid-sentence corrections, interrupted tool calls, and state drift across turns.
+
+Instead of sitting at your desk repeating test phrases 40 times, steal Mark's **speaker-to-mic autonomous test loop** (shown at 12:18 in the Hover video):
+
+1. Launch your voice app in an isolated profile (`HOVER_DATA_DIR=/tmp/hover-voice-test`) with **Safety mode on** and destructive apps closed.
+2. Have your coding agent generate speech via local TTS (`say` on macOS) and play it out of your **computer speakers** into your **physical microphone**.
+3. The real acoustic path exercises VAD, echo cancellation, interruption timing, and speech recognition automatically.
+4. Your coding agent monitors backend logs, transcripts, and stored memory/tool receipts, grades pass/fail strictly from **observed state** (never from the voice model's verbal claim), fixes bugs, rebuilds, and re-runs up to a hard cap (e.g., 3 runs) with automatic call hangup so billing stops.
+
+See the complete step-by-step recipe and 4-turn mid-sentence correction test script in [docs/VOICE-TESTING-PLAYBOOK.md](VOICE-TESTING-PLAYBOOK.md).
+
+---
+
+## Copy-Ready Prompt Library (6 Prompts)
+
+### Prompt 1: Deconstruct Any Shiny AI Demo Into Piece-Parts
 
 ```text
 I want to reverse-engineer the core value of [PRODUCT NAME] into a clean, modular, open-source app I own.
@@ -98,29 +129,44 @@ Here is the demo material (video transcript, screenshots, or feature list):
 [PASTE DEMO DETAILS]
 
 Do the following in order:
-1. Break the demo into independent piece-parts (input/capture, fast routing or decision layer, main reasoning model, voice layer, external tools/APIs, local memory, and safety guardrails).
-2. For each piece-part, recommend the path of least resistance: tell me which actions should use a CLI, API, or MCP server instead of slow UI/browser clicking.
-3. Flag the 3 to 5 features users typically complain are missing in the official release (cross-platform support, bring-your-own subscription/API/local model, privacy controls, workflow memory).
-4. Propose a modular architecture where every AI provider, voice engine, and tool can be swapped without rewriting the core loop.
-5. Output a phased build plan with a concrete verification test for each phase. Do not write code yet.
+1. Break the demo into 7 independent piece-parts (capture, fast decision/routing layer, reasoning brain, voice/UX layer, structured tools/APIs, workflow memory, and native safety guardrails).
+2. Flag the 80% core loop that delivers almost all daily value and list the 20% enterprise bloat we should skip for v1.
+3. For each piece-part, apply the Path of Least Resistance ladder: flag what should be a CLI, MCP server, or scraper instead of GUI clicking.
+4. Propose a swappable adapter architecture so any AI provider, voice engine, or tool can be replaced in minutes.
+5. Output a phased weekend build plan with a concrete verification test for each phase. Do not write code yet.
 ```
 
-### Prompt 2: Cherry-Pick From Early Open-Source Repos
+### Prompt 2: Mine User Gaps and Cherry-Pick Early Open-Source Repos
 
 ```text
 Inspect these open-source repositories that rebuild [PRODUCT NAME]:
 [PASTE 3 TO 6 GITHUB REPO URLS]
 
+Also cross-check common community complaints about the official release (cost, OS lock-in, bring-your-own subscription, privacy controls, workflow memory).
+
 Create a comparison matrix covering:
-1. Language, runtime, and platform support (macOS, Windows, Linux).
-2. How each repo handles screen reading, targeting, latency, and safety approvals.
-3. Which 1 or 2 architectural ideas are worth adapting from each repo (and what complexity or risks to avoid).
-4. License constraints to respect if we reference or build on any patterns.
+1. Language, runtime, and real OS support (separate verified vs experimental).
+2. How each repo handles observation, targeting latency, voice, and safety approvals.
+3. The 1 or 2 architectural patterns worth adapting from each repo (and complexity or traps to skip).
+4. License terms to respect before referencing any design.
 
 Then update our build plan to incorporate the strongest ideas cleanly without bloating the architecture.
 ```
 
-### Prompt 3: Wire a Service From Official Docs Onto One Shared Tool Rail
+### Prompt 3: Audit a Workflow for Path of Least Resistance (CLI / MCP vs GUI)
+
+```text
+Review the planned features and user workflows in this project:
+[PASTE WORKFLOW LIST OR REPO PATH]
+
+For every step that currently uses browser or desktop GUI clicking:
+1. Identify whether a faster, cheaper, or more reliable CLI, official API, MCP server, or scraper (like Firecrawl) exists.
+2. Estimate the latency, token savings, and failure modes eliminated by switching that step off GUI clicking.
+3. Keep GUI clicking strictly for native apps with no programmatic interface, wrapped in an accessibility-tree + fast decision model + Safety approval gate.
+4. Output a refactored tool-routing table we can wire into both typed chat and voice sessions.
+```
+
+### Prompt 4: Wire Any Service From Official Docs Onto One Shared Tool Rail
 
 ```text
 Read the official documentation for [SERVICE NAME, e.g., Gemini Decision 2 / Fish Agent Live 3 / Firecrawl] at [DOCS URL OR LOCAL FILE].
@@ -132,9 +178,25 @@ Wire it into our app as a swappable adapter behind a clean interface:
 4. Add an automated test with a local mock server so we can verify error handling and timeouts without spending API credits.
 ```
 
-### Prompt 4: Extend Hover With Your Own Feature
+### Prompt 5: Autonomous Speaker-to-Mic Voice Testing Loop (Steal This One)
 
-Open Hover's repo in Claude Code, Codex, or Antigravity (`agy`) and paste:
+```text
+Set up and run an automated speaker-to-mic voice test harness for this project so you can test real-time audio and tool calls while I am away from my desk.
+
+Rules:
+1. Run the app in an isolated test data directory (never touch my personal data or credentials) and keep Safety mode enabled with no destructive apps open.
+2. Use local system TTS (such as `say` on macOS) to speak test turns out of my computer speakers so the app's microphone hears them over the real acoustic path.
+3. Include these 4 test scenarios:
+   - Basic handshake and response latency check
+   - A mid-sentence correction ("Save a reminder for tomorrow... actually wait, change that to Friday at noon")
+   - A follow-up recall check verifying the corrected value was saved
+   - A safe read-only tool call verifying the tool actually executed in backend logs
+4. After each turn, wait for the app's reply to finish (or test interruption on the correction turn), capture the backend log, transcript, and tool receipt, and grade pass/fail strictly from observed state (never trust the assistant's verbal claim alone).
+5. Hard safety cap: maximum 3 test runs and disconnect the voice session immediately after each run so voice API billing stops.
+6. If any test fails, diagnose the root cause from the logs, propose or apply a minimal fix, rebuild, and re-run once. Write a concise summary of every turn, timing, and fix to a local test report.
+```
+
+### Prompt 6: Extend Hover With Your Own Feature
 
 ```text
 Read README.md, INTEGRATIONS.md, and docs/DECISION-2.md to understand Hover's architecture and native Rust safety gate (src-rust/src/guard.rs).
