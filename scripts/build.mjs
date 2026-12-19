@@ -12,7 +12,7 @@ const dist = isolated ? resolve(process.argv[3], 'dist') : resolve('dist')
 // Each installer owns a fresh destination. Never prune chunks while another target is compiling.
 await mkdir(dist, { recursive: !isolated })
 const icons =
-  'waveform arrow-up-left phone-disconnect crosshair cursor-click cursor clipboard check-circle check caret-down caret-right arrow-up arrow-right arrow-square-out sliders-horizontal dots-six-vertical x stop-circle stop pause play power microphone microphone-slash notebook brain plugs-connected plugs globe-hemisphere-west globe magnifying-glass stack stack-simple database download-simple upload-simple text-t image-square image calendar-blank envelope-simple shield-check shield-warning warning-circle lock-key lock eye list plus minus copy trash lightning fingerprint folder-open monitor arrow-clockwise arrow-counter-clockwise circle circle-dashed circle-half squares-four terminal briefcase link map-pin question code timer pulse chat-circle-text user keyboard compass arrow-left files bell'
+  'waveform arrow-up-left phone-disconnect crosshair cursor-click cursor clipboard check-circle check caret-down caret-right arrow-up arrow-right arrow-square-out sliders-horizontal dots-six-vertical x stop-circle stop pause play power microphone microphone-slash notebook brain plugs-connected plugs globe-hemisphere-west globe magnifying-glass stack stack-simple database download-simple upload-simple text-t image-square image calendar-blank envelope-simple shield-check shield-warning warning-circle lock-key lock eye list plus minus copy trash lightning fingerprint folder-open monitor arrow-clockwise arrow-counter-clockwise circle circle-dashed circle-half squares-four terminal briefcase link map-pin question code timer pulse chat-circle-text chats-circle speaker-high wrench user keyboard compass arrow-left files bell'
     .toLowerCase()
     .split(' ')
 const collection = {}
@@ -25,6 +25,21 @@ for (const name of icons) {
   } catch {
     if (!['simple-notebook', 'broadcast'].includes(name)) throw new Error('Unknown icon ' + name)
   }
+}
+// Fail the build when the interface references an icon the sprite lacks.
+// A missing symbol renders as an empty box and is easy to ship unnoticed.
+{
+  const { readdir } = await import('node:fs/promises')
+  const used = new Set()
+  for (const file of await readdir('public')) {
+    if (!/\.(js|html)$/.test(file)) continue
+    const text = await readFile(resolve('public', file), 'utf8')
+    for (const m of text.matchAll(/\bicon\(\s*['"]([a-z][a-z0-9-]*)['"]/g)) used.add(m[1])
+    for (const m of text.matchAll(/#i-([a-z][a-z0-9-]*)/g)) used.add(m[1])
+    for (const m of text.matchAll(/\bicon:\s*['"]([a-z][a-z0-9-]*)['"]/g)) used.add(m[1])
+  }
+  const missing = [...used].filter((name) => !(name in collection)).sort()
+  if (missing.length) throw new Error('Icons used by the interface but missing from the sprite: ' + missing.join(', '))
 }
 const svg = await readFile('scripts/brand.svg', 'utf8')
 const entries = Object.entries(collection)

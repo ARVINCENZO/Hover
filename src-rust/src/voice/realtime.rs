@@ -6,7 +6,6 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 const URL: &str = "wss://api.fish.audio/v1/realtime?model=realtime-1-mini";
-#[cfg(feature = "desktop")]
 const DEFAULT_VOICE: &str = "2321552f1b0d4120b89e59a108bfa9d7";
 const WORKFLOW_SAVED: &str = "Workflow saved.";
 
