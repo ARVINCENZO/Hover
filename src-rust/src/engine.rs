@@ -1335,6 +1335,7 @@ impl Runtime {
         sink: Sink,
     ) -> Result<Self> {
         prefs.validate()?;
+        guard::set_incognito_shield(prefs.incognito_shield);
         Ok(Self {
             #[cfg(feature = "desktop")]
             catalog: Default::default(),
@@ -1642,9 +1643,7 @@ impl Runtime {
         self.device.release_capture();
         let mut f = capture?;
         ensure!(
-            !f.restricted
-                && !guard::private_window(&f.window)
-                && guard::injection_region(&f).is_none(),
+            !f.restricted && !guard::private_frame(&f) && guard::injection_region(&f).is_none(),
             "Screen is private or contains untrusted instructions"
         );
         if let Some(scope) = chat {

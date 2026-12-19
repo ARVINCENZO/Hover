@@ -664,7 +664,9 @@ fn display_event(app: &AppHandle, kind: &str, payload: Value) {
         "voice"
             if matches!(
                 payload["type"].as_str(),
-                Some("audio" | "duplex_event" | "duplex_ended" | "task_receipt")
+                Some(
+                    "audio" | "duplex_event" | "duplex_ended" | "task_receipt" | "workflow_receipt"
+                )
             ) =>
         {
             send(app, "widget", kind, &payload);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::guard::private_window;
+use crate::guard::{private_frame, private_window};
 use ::windows::{
     core::{Interface, PWSTR},
     Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap},
@@ -707,12 +707,16 @@ impl DesktopDriver for Native {
     }
     fn observe(&self, pixels: bool) -> Result<Frame> {
         let win = unsafe { foreground()? };
-        ensure!(!private_window(&win), "Private window excluded");
+        ensure!(
+            !private_window(&win),
+            "Incognito or private window excluded"
+        );
         let mut f = unsafe { scan(&win) }.unwrap_or_else(|_| Frame {
             window: win.clone(),
             source: "Screen".into(),
             ..Default::default()
         });
+        ensure!(!private_frame(&f), "Incognito or private window excluded");
         let weak = needs_ocr(&f);
         if !f.restricted && (pixels || weak) {
             let start = Instant::now();

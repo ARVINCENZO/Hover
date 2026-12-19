@@ -737,9 +737,8 @@ function renderStatus() {
                   ? 'You can speak while Gemini replies.'
                   : modeHints[state.mode]
     $('#model-state').textContent = state.prefs.screen
-      ? state.prefs.pixels
-        ? 'Screen + images'
-        : 'Screen labels'
+      ? (state.prefs.pixels ? 'Screen + images' : 'Screen labels') +
+        (state.prefs.incognito_shield !== false ? ' · Incognito off' : '')
       : 'Screen off'
     $('.voice-screen-link span').textContent = $('#model-state').textContent
     for (const link of all('.screen-link')) link.classList.toggle('sharing', !!state.prefs.screen)

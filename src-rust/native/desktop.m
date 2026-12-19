@@ -475,6 +475,68 @@ static BOOL isBrowserBundle(NSString *bundle) {
            [low containsString:@"edge"] || [low containsString:@"brave"] ||
            [low containsString:@"firefox"] || [low containsString:@"thebrowser"];
 }
+static _Atomic bool incognitoShieldOn = true;
+void rd_set_incognito_shield(bool on) { atomic_store(&incognitoShieldOn, on); }
+static bool titleMentionsPrivate(NSString *text) {
+    if (!text.length) return false;
+    NSString *lower = text.lowercaseString;
+    return [lower containsString:@"incognito"] ||
+           [lower containsString:@"inprivate"] ||
+           [lower containsString:@"private browsing"] ||
+           [lower containsString:@"private window"] ||
+           [lower containsString:@"private session"] ||
+           [lower containsString:@"tor browser"];
+}
+static bool chromeLabelIsPrivate(NSString *text) {
+    if (!text.length) return false;
+    NSString *trimmed = [[text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+    if (!trimmed.length) return false;
+    if (titleMentionsPrivate(trimmed)) return true;
+    return [trimmed isEqual:@"private"] ||
+           [trimmed isEqual:@"incognito"] ||
+           [trimmed isEqual:@"inprivate"] ||
+           [trimmed isEqual:@"tor"] ||
+           [trimmed hasPrefix:@"incognito "] ||
+           [trimmed hasSuffix:@" incognito"] ||
+           [trimmed hasPrefix:@"private browsing"] ||
+           [trimmed isEqual:@"leave incognito"] ||
+           [trimmed isEqual:@"close incognito"];
+}
+// Inspect only browser window chrome (never AXWebArea page content) so browsers
+// that omit "Incognito" or "Private" from AXTitle (such as Safari Private
+// Browsing or Chrome on macOS) are caught before any text or pixels are read.
+static bool browserWindowIsPrivate(AXUIElementRef window) {
+    if (!window) return false;
+    if (titleMentionsPrivate(validText(attribute(window, @"AXTitle"))) ||
+        titleMentionsPrivate(validText(attribute(window, @"AXDescription"))))
+        return true;
+    NSMutableArray *queue = [NSMutableArray arrayWithObject:(__bridge id)window];
+    CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+    for (NSUInteger i = 0; i < queue.count && i < 140 && CFAbsoluteTimeGetCurrent() - start < 0.04; i++) {
+        AXUIElementRef el = (__bridge AXUIElementRef)queue[i];
+        NSString *role = validText(attribute(el, @"AXRole"));
+        if ([role isEqual:@"AXWebArea"] || [role isEqual:@"AXScrollArea"] ||
+            [role isEqual:@"AXMenuBar"] || [role isEqual:@"AXMenu"])
+            continue;
+        if (i > 0 && ([role isEqual:@"AXButton"] || [role isEqual:@"AXMenuButton"] ||
+                      [role isEqual:@"AXPopUpButton"] || [role isEqual:@"AXStaticText"] ||
+                      [role isEqual:@"AXGroup"] || [role isEqual:@"AXToolbar"])) {
+            if (chromeLabelIsPrivate(validText(attribute(el, @"AXTitle"))) ||
+                chromeLabelIsPrivate(validText(attribute(el, @"AXDescription"))) ||
+                chromeLabelIsPrivate(validText(attribute(el, @"AXHelp"))) ||
+                chromeLabelIsPrivate(validText(attribute(el, @"AXValue"))))
+                return true;
+        }
+        id children = attribute(el, @"AXChildren");
+        if ([children isKindOfClass:NSArray.class]) {
+            for (id child in (NSArray *)children) {
+                if (queue.count >= 140) break;
+                [queue addObject:child];
+            }
+        }
+    }
+    return false;
+}
 char *rd_launch_info(uint32_t expectedBrowser) {
     @autoreleasepool {
         NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -497,9 +559,10 @@ char *rd_launch_info(uint32_t expectedBrowser) {
             if (win) {
                 AXUIElementRef window = (__bridge AXUIElementRef)win;
                 title = validText(attribute(window, @"AXTitle"));
-                if ([title rangeOfString:@"private" options:NSCaseInsensitiveSearch].location == NSNotFound &&
-                    [title rangeOfString:@"incognito" options:NSCaseInsensitiveSearch].location == NSNotFound)
+                if (!atomic_load(&incognitoShieldOn) || !browserWindowIsPrivate(window))
                     document = documentAddress(window);
+                else
+                    title = @"";
             }
             CFRelease(process);
         }
@@ -804,8 +867,7 @@ char *rd_browser_page(bool readLinks, uint32_t display) {
         if (!window) { CFRelease(app); return NULL; }
         AXUIElementRef focused = (__bridge AXUIElementRef)window;
         NSString *title = validText(attribute(focused, @"AXTitle"));
-        if ([title localizedCaseInsensitiveContainsString:@"private"] ||
-            [title localizedCaseInsensitiveContainsString:@"incognito"]) {
+        if (atomic_load(&incognitoShieldOn) && browserWindowIsPrivate(focused)) {
             CFRelease(app);
             return NULL;
         }
@@ -951,11 +1013,9 @@ bool rd_place_launch(int pid, uint32_t wid, uint32_t display, const char *docume
         if (!focused) { CFRelease(app); return false; }
         AXUIElementRef window = (__bridge AXUIElementRef)focused;
         CGRect bounds = axBounds(window);
-        NSString *title = validText(attribute(window, @"AXTitle"));
         NSString *expected = [NSString stringWithUTF8String:document];
         if (CGRectIsEmpty(bounds) || ![attribute(window, @"AXSubrole") isEqual:@"AXStandardWindow"] ||
-            [title localizedCaseInsensitiveContainsString:@"private"] ||
-            [title localizedCaseInsensitiveContainsString:@"incognito"] ||
+            (atomic_load(&incognitoShieldOn) && browserWindowIsPrivate(window)) ||
             (expected.length && ![documentAddress(window) isEqual:expected])) {
             CFRelease(app);
             return false;
@@ -1076,6 +1136,32 @@ static double rectIoU(CGRect a, CGRect b) {
     double ia = CGRectGetWidth(inter) * CGRectGetHeight(inter);
     double ua = CGRectGetWidth(a) * CGRectGetHeight(a) + CGRectGetWidth(b) * CGRectGetHeight(b) - ia;
     return ua > 0.0 ? ia / ua : 0.0;
+}
+bool rd_window_private(int pid, double x, double y, double w, double h) {
+    @autoreleasepool {
+        if (!atomic_load(&incognitoShieldOn) || !AXIsProcessTrusted()) return false;
+        NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if (!owner || !isBrowserBundle(owner.bundleIdentifier)) return false;
+        AXUIElementRef app = AXUIElementCreateApplication(pid);
+        AXUIElementSetMessagingTimeout(app, 0.08);
+        id win = attribute(app, @"AXFocusedWindow") ?: attribute(app, @"AXMainWindow");
+        CGRect target = CGRectMake(x, y, w, h);
+        if (win) {
+            CGRect f = axBounds((__bridge AXUIElementRef)win);
+            if (rectIoU(f, target) < 0.65) {
+                NSArray *windows = attribute(app, @"AXWindows");
+                for (id candidate in windows) {
+                    if (rectIoU(axBounds((__bridge AXUIElementRef)candidate), target) >= 0.65) {
+                        win = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        bool priv = win ? browserWindowIsPrivate((__bridge AXUIElementRef)win) : false;
+        CFRelease(app);
+        return priv;
+    }
 }
 char *rd_ax(int pid, double x, double y, double w, double h, const char *expectedPost) {
     @autoreleasepool {
@@ -1744,6 +1830,7 @@ static bool pointReaches(int pid, unsigned int window, CGPoint point) {
         return false;
     __block BOOL exact = NO;
     void (^check)(void) = ^{
+        (void)[NSApplication sharedApplication];
         NSPoint p = NSMakePoint(point.x, CGRectGetMaxY(CGDisplayBounds(CGMainDisplayID())) - point.y);
         exact = [NSWindow windowNumberAtPoint:p belowWindowWithWindowNumber:0] == window;
     };
@@ -1970,9 +2057,7 @@ static NSArray *focusedBrowserTabs(int pid, uint32_t wid, BOOL input) {
     if (!focusedBrowserMatchesWindow(pid, wid, window)) return nil;
     NSRunningApplication *browser = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
     if (!isBrowserBundle(browser.bundleIdentifier)) return nil;
-    NSString *title = validText(attribute(focused, @"AXTitle"));
-    if ([title localizedCaseInsensitiveContainsString:@"private"] ||
-        [title localizedCaseInsensitiveContainsString:@"incognito"]) return nil;
+    if (atomic_load(&incognitoShieldOn) && browserWindowIsPrivate(focused)) return nil;
 
     NSMutableArray *queue = [NSMutableArray arrayWithObject:window];
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();

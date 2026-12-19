@@ -264,6 +264,7 @@ pub struct Prefs {
     pub reflex: bool,
     pub local_only: bool,
     pub screen: bool,
+    pub incognito_shield: bool,
     pub pixels: bool,
     pub thumbnails: bool,
     pub codex_profile: String,
@@ -305,6 +306,7 @@ impl Default for Prefs {
             reflex: true,
             local_only: false,
             screen: false,
+            incognito_shield: true,
             pixels: false,
             thumbnails: false,
             codex_profile: String::new(),
@@ -793,6 +795,7 @@ pub fn save_prefs(dir: &Path, p: &Prefs, keys: &Keys) -> Result<()> {
     let tmp = tempfile::NamedTempFile::new_in(dir)?;
     fs::write(tmp.path(), data)?;
     tmp.persist(dir.join("settings.json"))?;
+    crate::guard::set_incognito_shield(p.incognito_shield);
     Ok(())
 }
 pub fn load_prefs_and_keys(dir: &Path, use_vault: bool) -> (Prefs, Keys) {
@@ -801,11 +804,13 @@ pub fn load_prefs_and_keys(dir: &Path, use_vault: bool) -> (Prefs, Keys) {
         .and_then(|s| serde_json::from_slice::<Prefs>(&s).ok())
         .filter(|p| p.validate().is_ok())
     {
+        crate::guard::set_incognito_shield(p.incognito_shield);
         let keys = Keys::for_prefs(use_vault, &p).unwrap_or_else(|_| Keys::load(use_vault));
         return (p, keys);
     }
     let keys = Keys::load(use_vault);
     let prefs = load_prefs(dir, &keys);
+    crate::guard::set_incognito_shield(prefs.incognito_shield);
     (prefs, keys)
 }
 pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
@@ -816,19 +821,29 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
         .unwrap_or_else(|| {
             let mut p = Prefs::default();
             if !keys.present("google") {
-                // Pick from what is installed. Whether a command line tool
-                // is signed in is checked by asking the tool, in Connections.
-                // Hover does not look inside another tool's files.
-                p.vessel = if crate::providers::executable("codex").is_some() {
-                    Vessel::Codex
+                // Explicit API keys come first, then installed subscription
+                // CLIs, then a local model server. Hover never reads another
+                // tool's credential files.
+                if keys.present("openai") {
+                    p.vessel = Vessel::Openai;
+                } else if keys.present("anthropic") {
+                    p.vessel = Vessel::Anthropic;
+                } else if keys.present("openrouter") {
+                    p.vessel = Vessel::Compatible;
+                    p.compatible_url = ROUTER_BASE.into();
+                    p.compatible_protocol = Protocol::Chat;
+                } else if keys.present("compatible") {
+                    p.vessel = Vessel::Compatible;
                 } else if keys.present("claude") {
                     p.claude_use_token = true;
-                    Vessel::Claude
+                    p.vessel = Vessel::Claude;
+                } else if crate::providers::executable("codex").is_some() {
+                    p.vessel = Vessel::Codex;
                 } else if crate::providers::executable("claude").is_some() {
-                    Vessel::Claude
+                    p.vessel = Vessel::Claude;
                 } else {
-                    Vessel::Local
-                };
+                    p.vessel = Vessel::Local;
+                }
             }
             if !keys.present("fish") {
                 p.voice = if keys.present("google") {
@@ -1004,5 +1019,41 @@ mod tests {
         ] {
             assert!(valid_model(name))
         }
+    }
+    #[test]
+    fn first_run_picks_an_explicit_api_key_before_falling_back() {
+        let dir = tempfile::tempdir().unwrap();
+        for (service, expected) in [
+            ("google", Vessel::Gemini),
+            ("openai", Vessel::Openai),
+            ("anthropic", Vessel::Anthropic),
+            ("openrouter", Vessel::Compatible),
+            ("claude", Vessel::Claude),
+        ] {
+            let mut values = HashMap::new();
+            values.insert(service.into(), "test-key".into());
+            let keys = Keys {
+                values: Arc::new(values),
+                ..Default::default()
+            };
+            let prefs = load_prefs(dir.path(), &keys);
+            assert_eq!(prefs.vessel, expected, "service={service}");
+            if service == "claude" {
+                assert!(prefs.claude_use_token);
+            }
+            if service == "openrouter" {
+                assert_eq!(prefs.compatible_url, ROUTER_BASE);
+            }
+        }
+        let mut fish_only = HashMap::new();
+        fish_only.insert("fish".into(), "test-fish".into());
+        let fish_prefs = load_prefs(
+            dir.path(),
+            &Keys {
+                values: Arc::new(fish_only),
+                ..Default::default()
+            },
+        );
+        assert_eq!(fish_prefs.voice, Speech::FishRealtime);
     }
 }

@@ -43,9 +43,31 @@ static RISK: LazyLock<Regex> = LazyLock::new(|| {
 static SAFE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:mark (?:all |all threads )?(?:as )?read|refresh(?:\s+[\w ]{1,36})?|next page|previous page|back|go back|zoom (?:in|out)|expand|collapse|preview|show details|view details|open (?:notes|details)|unread|all mail|inbox|sort by [\w ]+|search|filter|cancel|close preview|play|pause|pause video|play video|next video|previous video|show more|show less|more details|videos|latest|home|library|fullscreen|full screen|exit full screen|next|previous|view|sort)$").unwrap()
 });
-static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:1password|bitwarden|keychain|passwords|keepass|private browsing|inprivate|incognito|private window|private vault|vault backup|authenticator|private session|credential manager)").unwrap()
+static VAULT_WINDOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:1password|bitwarden|keychain|passwords|keepass|private vault|vault backup|authenticator|credential manager)").unwrap()
 });
+static BROWSER_PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:private browsing|inprivate|incognito|private window|private session|tor browser)",
+    )
+    .unwrap()
+});
+static INCOGNITO_SHIELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn incognito_shield_enabled() -> bool {
+    INCOGNITO_SHIELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_incognito_shield(on: bool) {
+    INCOGNITO_SHIELD.store(on, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn rd_set_incognito_shield(on: bool);
+        }
+        unsafe { rd_set_incognito_shield(on) };
+    }
+}
 static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:terminal|powershell|cmd\.exe|iterm|wezterm|alacritty|console host|command prompt|registry editor|system settings|security|banking|bank |wallet|password)").unwrap()
 });
@@ -175,7 +197,7 @@ impl Redactor {
     }
     pub fn sanitize(&self, f: &mut Frame, pixels: bool) {
         self.inspect_fields(f);
-        let blocked = private_window(&f.window);
+        let blocked = private_frame(f);
         if blocked
             || !pixels
             || f.restricted
@@ -201,8 +223,55 @@ fn normalized(s: &str) -> String {
     s.nfkc().filter(|c|!matches!(*c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
         .map(|c|if c=='_'||c=='-'||c.is_control(){' '}else{c}).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
+pub fn vault_window(w: &WindowInfo) -> bool {
+    VAULT_WINDOW.is_match(&format!("{} {}", w.app, w.title))
+}
+pub fn browser_private_window(w: &WindowInfo) -> bool {
+    BROWSER_PRIVATE.is_match(&format!("{} {}", w.app, w.title))
+}
+fn is_private_text(s: &str) -> bool {
+    VAULT_WINDOW.is_match(s) || (incognito_shield_enabled() && BROWSER_PRIVATE.is_match(s))
+}
 pub fn private_window(w: &WindowInfo) -> bool {
-    PRIVATE.is_match(&format!("{} {}", w.app, w.title))
+    vault_window(w) || (incognito_shield_enabled() && browser_private_window(w))
+}
+fn is_private_chrome_label(label: &str) -> bool {
+    let clean = normalized(label).to_lowercase();
+    matches!(
+        clean.as_str(),
+        "incognito"
+            | "inprivate"
+            | "private"
+            | "private browsing"
+            | "private window"
+            | "leave incognito"
+            | "close incognito"
+            | "you've gone incognito"
+            | "tor"
+    ) || BROWSER_PRIVATE.is_match(&clean)
+}
+/// Detects private or incognito browser windows even when the page title omits
+/// "Incognito" or "Private", by inspecting browser toolbar chrome controls.
+pub fn private_frame(f: &Frame) -> bool {
+    if private_window(&f.window) {
+        return true;
+    }
+    if !incognito_shield_enabled() || !crate::navigation::is_browser(&f.window.app) {
+        return false;
+    }
+    f.targets.iter().any(|t| {
+        let chrome_role = matches!(
+            t.role.to_ascii_lowercase().as_str(),
+            "axbutton"
+                | "axmenubutton"
+                | "axpopupbutton"
+                | "button"
+                | "menuitem"
+                | "toolbar"
+                | "axtoolbar"
+        );
+        chrome_role && (is_private_chrome_label(&t.label) || is_private_chrome_label(&t.context))
+    })
 }
 pub fn injected(s: &str) -> bool {
     INJECT.is_match(&normalized(s))
@@ -253,7 +322,7 @@ fn is_search_field(t: &Target) -> bool {
 }
 pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: bool) -> Verdict {
     use Verdict::*;
-    if f.restricted || private_window(&f.window) {
+    if f.restricted || private_frame(f) {
         return Block("Private window".into());
     }
     if p.valid(f).is_err() || s.valid().is_err() {
@@ -286,7 +355,7 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
     if !mode.drives_desktop() {
         return Preview;
     }
-    if matches!(&action.gesture, Gesture::OpenApp { app } if PRIVATE.is_match(app)) {
+    if matches!(&action.gesture, Gesture::OpenApp { app } if is_private_text(app)) {
         return Block("Private application".into());
     }
     // Decision 2 did not answer and the execution model stood in. A mode
@@ -329,7 +398,7 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
     }
     match &action.gesture {
         Gesture::OpenUrl { url } => {
-            if danger(url) || PRIVATE.is_match(url) {
+            if danger(url) || is_private_text(url) {
                 Confirm("Review URL before opening".into())
             } else {
                 Allow
@@ -554,5 +623,59 @@ mod tests {
         lock.input(false, 400);
         assert_eq!(lock.state(), "paused");
         assert!(!lock.live(click));
+    }
+
+    #[test]
+    fn incognito_shield_blocks_private_browsers_and_vaults_stay_blocked() {
+        set_incognito_shield(true);
+        let chrome_incognito = WindowInfo {
+            app: "Google Chrome".into(),
+            title: "New Incognito Tab".into(),
+            ..Default::default()
+        };
+        let safari_chrome_badge = Frame {
+            window: WindowInfo {
+                app: "Safari".into(),
+                title: "Google".into(),
+                ..Default::default()
+            },
+            targets: vec![Target {
+                id: "t1".into(),
+                role: "AXButton".into(),
+                label: "Private".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let normal_article = Frame {
+            window: WindowInfo {
+                app: "Google Chrome".into(),
+                title: "Private equity overview".into(),
+                ..Default::default()
+            },
+            targets: vec![Target {
+                id: "t1".into(),
+                role: "AXLink".into(),
+                label: "Private equity".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let vault = WindowInfo {
+            app: "1Password".into(),
+            title: "Vault".into(),
+            ..Default::default()
+        };
+        assert!(private_window(&chrome_incognito));
+        assert!(private_frame(&safari_chrome_badge));
+        assert!(!private_frame(&normal_article));
+        assert!(private_window(&vault));
+
+        // Even with Incognito shield turned off, password managers stay blocked.
+        set_incognito_shield(false);
+        assert!(!private_window(&chrome_incognito));
+        assert!(!private_frame(&safari_chrome_badge));
+        assert!(private_window(&vault));
+        set_incognito_shield(true);
     }
 }

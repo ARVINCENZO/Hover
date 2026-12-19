@@ -1,5 +1,5 @@
 use super::*;
-use crate::guard::private_window;
+use crate::guard::{incognito_shield_enabled, private_frame, private_window};
 use anyhow::{bail, Context};
 use serde::de::DeserializeOwned;
 use std::{
@@ -35,6 +35,7 @@ extern "C" {
     fn rd_text_focus(pid: i32, x: f64, y: f64) -> bool;
     fn rd_hit(pid: i32, wid: u32, x: f64, y: f64) -> i32;
     fn rd_post_info(pid: i32) -> *mut c_char;
+    fn rd_window_private(pid: i32, x: f64, y: f64, w: f64, h: f64) -> bool;
     fn rd_ax(pid: i32, x: f64, y: f64, w: f64, h: f64, expected: *const c_char) -> *mut c_char;
     fn rd_capture(
         wid: u32,
@@ -178,7 +179,22 @@ impl Native {
             None => top(),
         };
         let win = selected()?;
-        ensure!(!private_window(&win), "Private window excluded");
+        if private_window(&win)
+            || (incognito_shield_enabled()
+                && crate::navigation::is_browser(&win.app)
+                && unsafe {
+                    rd_window_private(
+                        win.pid as i32,
+                        win.bounds.x,
+                        win.bounds.y,
+                        win.bounds.w,
+                        win.bounds.h,
+                    )
+                })
+        {
+            self.release_capture();
+            bail!("Incognito or private window excluded");
+        }
         let mut frame = Frame {
             source: "Accessibility".into(),
             window: win.clone(),
@@ -190,7 +206,10 @@ impl Native {
         });
         if frame.window.title.is_empty() && !ax.title.is_empty() {
             frame.window.title.clone_from(&ax.title);
-            ensure!(!private_window(&frame.window), "Private window excluded");
+            ensure!(
+                !private_window(&frame.window),
+                "Incognito or private window excluded"
+            );
         }
         frame.clocks.ax_scan = ax_ms;
         if let Some(Ok((image, ms))) = capture_result {
@@ -207,6 +226,10 @@ impl Native {
         frame.targets = ax.targets;
         frame.spans = ax.spans;
         frame.field_values = ax.values;
+        if private_frame(&frame) {
+            self.release_capture();
+            bail!("Incognito or private window excluded");
+        }
         let mut incomplete = ax.partial || ax.changed;
         // A destroyed child may leave a transient empty layout. Allow one
         // short local re-read before OCR. Never replace a sensitive, truncated
@@ -243,7 +266,7 @@ impl Native {
         if incomplete {
             frame.source.push_str(" (partial)");
         }
-        if needs_ocr(&frame) && (pixels || frame.x_page.text.is_empty()) {
+        if !frame.restricted && needs_ocr(&frame) && (pixels || frame.x_page.text.is_empty()) {
             match capture(&win, true, pixels) {
                 Ok((pic, ms)) => {
                     frame.clocks.capture += ms;

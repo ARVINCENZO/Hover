@@ -60,6 +60,9 @@ pub async fn report() -> Value {
     } else {
         "on"
     };
+    let mut keys_present = keys.status();
+    keys_present.insert("openrouter", keys.present("openrouter"));
+    keys_present.insert("claude", keys.present("claude"));
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
@@ -71,7 +74,8 @@ pub async fn report() -> Value {
         "executor": prefs.executor(),
         "voice": prefs.voice,
         "decision_2": decision,
-        "keys_present": keys.status(),
+        "incognito_shield": prefs.incognito_shield,
+        "keys_present": keys_present,
         "key_sources": keys.sources(),
         "command_line_tools": clis,
         "local_servers": {"ollama": ollama, "lm_studio": lm_studio},
@@ -121,13 +125,18 @@ pub fn run(args: &[String]) -> i32 {
     }
     println!();
     if report["supports"]["desktop_control"] == true {
-        for (label, key) in [
-            ("Accessibility", "accessibility"),
-            ("Input monitor", "monitor"),
-            ("Screen recording", "capture"),
-            ("Microphone", "microphone"),
+        let input_monitoring = report["permissions"]["monitor_allowed"] == true
+            || report["permissions"]["monitor"] == true;
+        for (label, ok) in [
+            (
+                "Accessibility",
+                report["permissions"]["accessibility"] == true,
+            ),
+            ("Input monitoring", input_monitoring),
+            ("Screen recording", report["permissions"]["capture"] == true),
+            ("Microphone", report["permissions"]["microphone"] == true),
         ] {
-            line(label, yes(&report["permissions"][key]));
+            line(label, if ok { "yes" } else { "no" });
         }
         println!();
     }
@@ -138,6 +147,14 @@ pub fn run(args: &[String]) -> i32 {
     line(
         "Decision 2",
         report["decision_2"].as_str().unwrap_or_default(),
+    );
+    line(
+        "Incognito shield",
+        if report["incognito_shield"] == true {
+            "on"
+        } else {
+            "off"
+        },
     );
     let present: Vec<_> = report["keys_present"]
         .as_object()
