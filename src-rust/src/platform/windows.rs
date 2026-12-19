@@ -7,7 +7,12 @@ use ::windows::{
     Storage::Streams::DataWriter,
     Win32::{
         Foundation::{CloseHandle, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*, Dxgi::*},
+        Graphics::{
+            Direct3D::D3D_DRIVER_TYPE_HARDWARE,
+            Direct3D11::*,
+            Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+            Dxgi::*,
+        },
         System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::*},
         UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -48,6 +53,41 @@ fn rect(r: RECT) -> Rect {
         h: (r.bottom - r.top) as f64,
     }
 }
+/// The visible frame of a window. `GetWindowRect` includes an invisible
+/// resize border, which puts a maximized window a few pixels off its display.
+unsafe fn frame_rect(w: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    if DwmGetWindowAttribute(
+        w,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        (&mut r as *mut RECT).cast(),
+        size_of::<RECT>() as u32,
+    )
+    .is_ok()
+        && r.right > r.left
+        && r.bottom > r.top
+    {
+        return Some(r);
+    }
+    GetWindowRect(w, &mut r).is_ok().then_some(r)
+}
+/// Cloaked windows (other virtual desktops, suspended store apps) are listed
+/// as visible but draw nothing.
+unsafe fn cloaked(w: HWND) -> bool {
+    let mut state = 0u32;
+    DwmGetWindowAttribute(
+        w,
+        DWMWA_CLOAKED,
+        (&mut state as *mut u32).cast(),
+        size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && state != 0
+}
+unsafe fn click_through(w: HWND) -> bool {
+    let style = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+    style & WS_EX_TRANSPARENT.0 != 0 && style & WS_EX_LAYERED.0 != 0
+}
 unsafe fn pid(w: HWND) -> u32 {
     let mut p = 0;
     GetWindowThreadProcessId(w, Some(&mut p));
@@ -80,8 +120,9 @@ unsafe fn foreground() -> Result<WindowInfo> {
             && IsWindowVisible(w).as_bool()
             && !IsIconic(w).as_bool()
         {
-            let mut r = RECT::default();
-            if GetWindowRect(w, &mut r).is_ok() && r.right - r.left > 96 && r.bottom - r.top > 60 {
+            if let Some(r) =
+                frame_rect(w).filter(|r| r.right - r.left > 96 && r.bottom - r.top > 60)
+            {
                 let mut buf = [0; 1024];
                 let count = GetWindowTextW(w, &mut buf);
                 return Ok(WindowInfo {
@@ -295,13 +336,16 @@ unsafe fn picture(win: &WindowInfo) -> Result<(Vec<u8>, i32, i32)> {
         if w == hwnd(win) {
             break;
         }
-        if IsWindowVisible(w).as_bool() && pid(w) != GetCurrentProcessId() {
-            let mut other = RECT::default();
-            if GetWindowRect(w, &mut other).is_ok() {
-                let b = win.bounds;
-                let a = rect(other);
+        if pid(w) != GetCurrentProcessId() {
+            if let Some(other) = frame_rect(w) {
                 ensure!(
-                    !(a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y),
+                    !covers(
+                        rect(other),
+                        win.bounds,
+                        IsWindowVisible(w).as_bool() && !IsIconic(w).as_bool(),
+                        cloaked(w),
+                        click_through(w),
+                    ),
                     "Move covering windows away before screen capture"
                 );
             }
@@ -335,17 +379,8 @@ unsafe fn picture(win: &WindowInfo) -> Result<(Vec<u8>, i32, i32)> {
         if !screen.contains(b.center()) {
             continue;
         }
-        let left = (b.x - screen.x) as i32;
-        let top = (b.y - screen.y) as i32;
-        let width = b.w as i32;
-        let height = b.h as i32;
-        ensure!(
-            left >= 0
-                && top >= 0
-                && left + width <= screen.w as i32
-                && top + height <= screen.h as i32,
-            "Keep the target window on one display"
-        );
+        let (left, top, width, height) =
+            capture_crop(b, screen).context("Keep the target window on one display")?;
         let duplication = output.cast::<IDXGIOutput1>()?.DuplicateOutput(&dev)?;
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut res = None;
@@ -698,7 +733,7 @@ impl DesktopDriver for Native {
             f.clocks.capture = elapsed(start);
         }
         ensure!(
-            unsafe { foreground()? } == win,
+            same_window(&unsafe { foreground()? }, &win),
             "Window changed during scan"
         );
         grid(&mut f);
@@ -707,7 +742,7 @@ impl DesktopDriver for Native {
         Ok(f)
     }
     fn focus(&self, w: &WindowInfo) -> Result<()> {
-        ensure!(unsafe { foreground()? } == *w, "Window changed");
+        ensure!(same_window(&unsafe { foreground()? }, w), "Window changed");
         if unsafe { GetForegroundWindow() } != hwnd(w) {
             ensure!(
                 unsafe { SetForegroundWindow(hwnd(w)) }.as_bool(),

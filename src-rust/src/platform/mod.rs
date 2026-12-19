@@ -155,6 +155,64 @@ pub struct Display {
     pub windows: Vec<WindowInfo>,
 }
 
+/// Two observations of one window. Titles and bounds change while a page
+/// loads or a window animates, so identity is the handle and its process.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn same_window(a: &WindowInfo, b: &WindowInfo) -> bool {
+    a.id == b.id && a.pid == b.pid
+}
+
+/// The part of a display to copy for a window, relative to that display.
+/// A maximized or snapped window may overhang its display by a few pixels of
+/// invisible frame, so a small overhang is clamped instead of refused.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn capture_crop(window: Rect, screen: Rect) -> Option<(i32, i32, i32, i32)> {
+    const SLACK: f64 = 12.;
+    if !window.valid() || !screen.valid() || !screen.contains(window.center()) {
+        return None;
+    }
+    let left = window.x.max(screen.x);
+    let top = window.y.max(screen.y);
+    let right = (window.x + window.w).min(screen.x + screen.w);
+    let bottom = (window.y + window.h).min(screen.y + screen.h);
+    let trimmed = [
+        left - window.x,
+        top - window.y,
+        window.x + window.w - right,
+        window.y + window.h - bottom,
+    ];
+    if trimmed.iter().any(|edge| *edge > SLACK) || right - left < 1. || bottom - top < 1. {
+        return None;
+    }
+    Some((
+        (left - screen.x) as i32,
+        (top - screen.y) as i32,
+        (right - left) as i32,
+        (bottom - top) as i32,
+    ))
+}
+
+/// Whether another top-level window really hides part of the target. Hidden,
+/// cloaked and click-through windows are in the window list but cover nothing.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn covers(
+    other: Rect,
+    target: Rect,
+    visible: bool,
+    cloaked: bool,
+    click_through: bool,
+) -> bool {
+    visible
+        && !cloaked
+        && !click_through
+        && other.w >= 1.
+        && other.h >= 1.
+        && other.x < target.x + target.w
+        && other.x + other.w > target.x
+        && other.y < target.y + target.h
+        && other.y + other.h > target.y
+}
+
 pub trait DesktopDriver: Send + Sync + 'static {
     /// What this driver can do. Test drivers override it to model another host.
     fn supports(&self) -> Capabilities {
@@ -430,4 +488,72 @@ pub fn grid(f: &mut Frame) {
         });
     }
     f.source.push_str(" + grid");
+}
+
+#[cfg(test)]
+mod window_rules {
+    use super::*;
+    fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+    #[test]
+    fn a_maximized_window_with_an_invisible_frame_is_still_captured() {
+        let screen = r(0., 0., 1920., 1080.);
+        // What Windows reports for a maximized window: eight pixels past each edge.
+        assert_eq!(
+            capture_crop(r(-8., -8., 1936., 1096.), screen),
+            Some((0, 0, 1920, 1080))
+        );
+        assert_eq!(
+            capture_crop(r(100., 50., 800., 600.), screen),
+            Some((100, 50, 800, 600))
+        );
+        // A second display to the left of the primary one.
+        assert_eq!(
+            capture_crop(r(-1920., 0., 960., 1080.), r(-1920., 0., 1920., 1080.)),
+            Some((0, 0, 960, 1080))
+        );
+        // A window that really spans two displays is refused.
+        assert_eq!(capture_crop(r(1500., 100., 900., 600.), screen), None);
+        assert_eq!(capture_crop(r(4000., 100., 900., 600.), screen), None);
+    }
+    #[test]
+    fn only_real_occluders_block_a_capture() {
+        let target = r(100., 100., 800., 600.);
+        let over = r(300., 200., 400., 300.);
+        assert!(covers(over, target, true, false, false));
+        assert!(!covers(over, target, false, false, false), "hidden");
+        assert!(!covers(over, target, true, true, false), "cloaked");
+        assert!(!covers(over, target, true, false, true), "click-through");
+        assert!(!covers(
+            r(1000., 100., 200., 200.),
+            target,
+            true,
+            false,
+            false
+        ));
+        assert!(!covers(r(300., 200., 0., 0.), target, true, false, false));
+    }
+    #[test]
+    fn a_window_keeps_its_identity_when_its_title_or_size_changes() {
+        let a = WindowInfo {
+            id: 9,
+            pid: 4,
+            title: "Loading".into(),
+            ..Default::default()
+        };
+        let b = WindowInfo {
+            title: "Inbox (3)".into(),
+            bounds: r(0., 0., 10., 10.),
+            ..a.clone()
+        };
+        assert!(same_window(&a, &b));
+        assert!(!same_window(
+            &a,
+            &WindowInfo {
+                pid: 5,
+                ..a.clone()
+            }
+        ));
+    }
 }

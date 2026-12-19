@@ -28,10 +28,17 @@ jobs:
             target: aarch64-pc-windows-msvc
             arch: arm64
             bundles: nsis
+          # Linux has no desktop adapter yet. This job proves the build, the
+          # tests and that the interface starts. It proves nothing about control.
+          - platform: Linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     env:
       CARGO_TERM_COLOR: always
+      # Pinned so a new compiler lint cannot turn a release red overnight.
+      HOVER_RUST: 1.100.0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,21 +47,24 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Select stable Rust
+      - name: Install Linux build and display packages
+        if: runner.os == 'Linux'
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
-          rustup default stable
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config file \
+            libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf \
+            xvfb xauth xdg-utils dbus-x11
+      - name: Select the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$HOVER_RUST" --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
+          rustup default "$HOVER_RUST"
       - name: Build assets
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npm test
           npm run check:installer
-      - name: Inspect desktop layouts, accessible names and contrast
-        if: runner.os == 'macOS'
-        run: |
-          npx playwright install chromium webkit
-          npm run audit:ui -- artifacts/visual --contrast
       - name: Test native backend and shared action policy
         working-directory: src-rust
         run: |
@@ -62,6 +72,14 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
           cargo check --locked --no-default-features --all-targets
+      - name: Score the routing development set
+        working-directory: src-rust
+        run: cargo run --locked --example routing_eval
+      - name: Inspect desktop layouts, accessible names and contrast
+        if: runner.os == 'macOS'
+        run: |
+          npx playwright install chromium webkit
+          npm run audit:ui -- artifacts/visual --contrast
       - name: Check microphone consent without access to a device
         if: runner.os == 'macOS'
         run: |
@@ -79,6 +97,13 @@ jobs:
           cargo build --locked --manifest-path src-rust/Cargo.toml --bin guard_check --bin reflexdesk
           node scripts/mcp-sdk.mjs
           node scripts/mcp-sdk.mjs --parallel-clients
+      - name: Launch on a throwaway profile and wait for the interface to report ready
+        shell: bash
+        run: |
+          bin=src-rust/target/debug/reflexdesk
+          if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
+          "$bin" doctor
+          node scripts/launch-smoke.mjs "$bin" --timeout 120 | tee launch-smoke.json
       - name: Set up Python for the second MCP client
         uses: actions/setup-python@v6
         with:
@@ -128,5 +153,6 @@ jobs:
             release/*.exe
             release/SHA256SUMS
             artifacts/visual/audit.json
+            launch-smoke.json
           if-no-files-found: error
           retention-days: 10

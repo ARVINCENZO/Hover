@@ -1715,7 +1715,21 @@ fn startup(app: &AppHandle) -> Result<()> {
     rt.attach_catalog(app.clone());
     let voice = Voice::default();
     let mut hotkey = String::new();
-    for key in ["Alt+Space", "Alt+Shift+Space"] {
+    // Option+Space is free on a stock Mac. On Windows Alt+Space is the system
+    // window menu and registering it would take that away from every app.
+    let defaults: &[&str] = if cfg!(target_os = "macos") {
+        &["Alt+Space", "Alt+Shift+Space"]
+    } else {
+        &["Ctrl+Alt+Space", "Alt+Shift+Space"]
+    };
+    let chosen = std::env::var("HOVER_SHORTCUT")
+        .ok()
+        .filter(|v| !v.trim().is_empty() && v.len() <= 40);
+    for key in chosen
+        .iter()
+        .map(String::as_str)
+        .chain(defaults.iter().copied())
+    {
         if app
             .global_shortcut()
             .on_shortcut(key, |h, _, event| {
