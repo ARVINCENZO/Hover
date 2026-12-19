@@ -1,10 +1,17 @@
+<a href="../README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/img/hover-dark.svg">
+    <img src="../docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Decision 2 in Hover
 
 Hover can use Google's Gemini Decision 2 (`gemini-decision-2`, the Decisions API) as a fast judge. A decision model does not write text. It reads what you give it and answers typed questions with calibrated probabilities, in one pass, with zero output tokens. This page says exactly where Hover asks it, what it does with the answers, what happens when it is off or unreachable, and what we measured.
 
 Decision 2 is optional. It needs a Google AI Studio API key (`GOOGLE_API_KEY`). The Decisions API is documented for the Gemini Developer API. No subscription sign-in or command line tool exposes it, so a key is the only way to turn it on.
 
-![How a click is decided](img/how-a-click-is-decided.svg)
+![Detailed flow from local commands and intent checks through the Rust guard to a verified input.](img/decision-routing.svg)
 
 ## Where it is asked
 

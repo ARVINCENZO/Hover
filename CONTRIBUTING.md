@@ -1,3 +1,10 @@
+<a href="README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/hover-dark.svg">
+    <img src="docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Contributing to Hover
 
 Thanks for your interest in improving Hover. Every pull request should preserve the core safety boundary: the Rust policy gate (`src-rust/src/guard.rs`), local-only consent, and deterministic verification.

@@ -1,36 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 584" width="1280" height="584" role="img" aria-labelledby="t d">
-<title id="t">How Hover decides a click</title>
-<desc id="d">A request goes through local rules, then the Decision 2 intent check, then a read of the active window, then five Decision 2 checks, then the Rust guard, then one input and a verification. The main model is asked only when a plan or written text is needed.</desc>
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#07111f"/><stop offset="1" stop-color="#0b1f3a"/></linearGradient>
-<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fa8e0"/></marker>
-</defs>
-<rect width="1280" height="584" rx="24" fill="url(#bg)"/>
-<g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-<text x="48" y="58" font-size="26" font-weight="700" fill="#f2f7fd">How a click is decided</text>
-<text x="48" y="86" font-size="15" fill="#8fb3da">Every step is recorded in the trace attached to each reply.</text>
-<rect x="48" y="136" width="208" height="98" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="66" y="168" font-size="17" font-weight="700" fill="#f2f7fd">1. You ask</text><text x="66" y="192" font-size="14" fill="#a9c6e6">Typed in the bar</text><text x="66" y="212" font-size="14" fill="#a9c6e6">or spoken in a call</text>
-<rect x="304" y="136" width="242" height="98" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="322" y="168" font-size="17" font-weight="700" fill="#f2f7fd">2. Local rules</text><text x="322" y="192" font-size="14" fill="#a9c6e6">Known commands run at once.</text><text x="322" y="212" font-size="14" fill="#a9c6e6">No model is asked.</text><rect x="412" y="123" width="122" height="26" rx="13" fill="#0a1a30" stroke="#2d5a92"/><text x="473" y="141" font-size="12.5" font-weight="600" fill="#cfe6fb" text-anchor="middle">0 ms model time</text>
-<rect x="644" y="136" width="266" height="98" rx="14" fill="#16345c" stroke="#8fc4f5" stroke-width="2"/><text x="662" y="168" font-size="17" font-weight="700" fill="#f2f7fd">3. What is this?</text><text x="662" y="192" font-size="14" fill="#a9c6e6">Decision 2 names the intent</text><text x="662" y="212" font-size="14" fill="#a9c6e6">from a fixed list.</text><rect x="788" y="123" width="110" height="26" rx="13" fill="#0a1a30" stroke="#8fc4f5"/><text x="843" y="141" font-size="12.5" font-weight="600" fill="#cfe6fb" text-anchor="middle">about 190 ms</text>
-<rect x="954" y="136" width="278" height="98" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="972" y="168" font-size="17" font-weight="700" fill="#f2f7fd">4. Read the window</text><text x="972" y="192" font-size="14" fill="#a9c6e6">Buttons, links and text from</text><text x="972" y="212" font-size="14" fill="#a9c6e6">the accessibility tree. Local.</text>
-<rect x="48" y="332" width="298" height="112" rx="14" fill="#16345c" stroke="#8fc4f5" stroke-width="2"/><text x="66" y="364" font-size="17" font-weight="700" fill="#f2f7fd">5. Five checks, one call</text><text x="66" y="388" font-size="14" fill="#a9c6e6">Which control? Risky? Injected?</text><text x="66" y="408" font-size="14" fill="#a9c6e6">Did the last step work? Clear?</text><rect x="176" y="319" width="158" height="26" rx="13" fill="#0a1a30" stroke="#8fc4f5"/><text x="255" y="337" font-size="12.5" font-weight="600" fill="#cfe6fb" text-anchor="middle">about 150 to 200 ms</text>
-<rect x="394" y="332" width="264" height="112" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="412" y="364" font-size="17" font-weight="700" fill="#f2f7fd">6. Guard</text><text x="412" y="388" font-size="14" fill="#a9c6e6">Local Rust policy decides:</text><text x="412" y="408" font-size="14" fill="#a9c6e6">block, ask you, or allow.</text>
-<rect x="706" y="332" width="238" height="112" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="724" y="364" font-size="17" font-weight="700" fill="#f2f7fd">7. One input</text><text x="724" y="388" font-size="14" fill="#a9c6e6">A single click or keystroke.</text><text x="724" y="408" font-size="14" fill="#a9c6e6">Never repeated blindly.</text>
-<rect x="992" y="332" width="240" height="112" rx="14" fill="#0f2746" stroke="#2d5a92" stroke-width="1.4"/><text x="1010" y="364" font-size="17" font-weight="700" fill="#f2f7fd">8. Verify</text><text x="1010" y="388" font-size="14" fill="#a9c6e6">The screen is read again</text><text x="1010" y="408" font-size="14" fill="#a9c6e6">before anything else happens.</text>
-<path d="M256 185 L300 185" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<path d="M546 185 L640 185" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<text x="593" y="160" font-size="12" fill="#8fb3da" text-anchor="middle">no rule</text>
-<text x="593" y="175" font-size="12" fill="#8fb3da" text-anchor="middle">matched</text>
-<path d="M910 185 L950 185" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<path d="M1093 234 V280 H108 V328" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<path d="M346 388 L390 388" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<path d="M658 388 L702 388" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<path d="M944 388 L988 388" stroke="#6fa8e0" stroke-width="2" fill="none" marker-end="url(#a)"/>
-<rect x="394" y="478" width="838" height="74" rx="14" fill="#0c2038" stroke="#3a5f8f" stroke-dasharray="6 6"/>
-<text x="414" y="502" font-size="15.5" font-weight="700" fill="#e6f1fb">Your main model</text>
-<text x="414" y="523" font-size="13.5" fill="#a9c6e6">Asked only for a multi-step plan, written text, or a second opinion on an ambiguous screen.</text><text x="414" y="541" font-size="13.5" fill="#a9c6e6">With no Google key it stands in for steps 3 and 5.</text>
-<path d="M526 444 V474" stroke="#6fa8e0" stroke-width="2" stroke-dasharray="5 6" fill="none" marker-end="url(#a)"/>
-<text x="48" y="504" font-size="13.5" fill="#8fb3da">Move the mouse or type: Hover pauses.</text>
-<text x="48" y="524" font-size="13.5" fill="#8fb3da">Press Escape twice: everything stops.</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 394" width="1080" height="394" role="img" aria-labelledby="t d">
+  <title id="t">How Hover turns a request into a click</title>
+  <desc id="d">Hover identifies the Unread button. A local safety check can allow the click, ask you first or block it. After clicking, Hover checks that the filter changed.</desc>
+  <defs>
+    <radialGradient id="lens" cx=".34" cy=".1" r=".9">
+      <stop stop-color="#bcfcff" />
+      <stop offset=".39" stop-color="#4cd2fd" />
+      <stop offset=".75" stop-color="#3199ef" />
+      <stop offset="1" stop-color="#285fe0" />
+    </radialGradient>
+    <linearGradient id="tip" x1=".1" y1=".1" x2=".9" y2=".9">
+      <stop stop-color="#102047" />
+      <stop offset="1" stop-color="#184485" />
+    </linearGradient>
+    <path id="halo" d="M512 172C579 172 639 210 664 257C728 258 796 325 790 407C864 474 852 595 776 649C768 742 682 786 609 778C539 843 428 828 375 760C279 759 225 667 235 597C167 524 184 418 252 373C269 291 323 244 389 246C419 195 466 172 512 172Z" />
+    <g id="mark">
+      <use href="#halo" fill="url(#lens)" stroke="#a8eaff" stroke-width="10" />
+      <path id="cursor" d="M350 397C339 364 366 338 399 352L684 467C721 481 720 519 683 535L578 578L535 683C519 720 481 721 467 684Z" fill="url(#tip)" stroke="#98e2ff" stroke-width="7" stroke-linejoin="round" />
+    </g>
+    <filter id="shadow" x="-35%" y="-50%" width="170%" height="220%">
+      <feDropShadow dx="0" dy="15" stdDeviation="18" flood-color="#061855" flood-opacity=".28" />
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#102f75" flood-opacity=".12" />
+    </filter>
+    <linearGradient id="bg" x2="1" y2=".6">
+      <stop stop-color="#e7f1ff" />
+      <stop offset=".5" stop-color="#f3f9ff" />
+      <stop offset="1" stop-color="#d7e8ff" />
+    </linearGradient>
+    <linearGradient id="blue" x2=".4" y2="1">
+      <stop stop-color="#63c8ff" />
+      <stop offset="1" stop-color="#1751cb" />
+    </linearGradient>
+    <linearGradient id="green" x2=".3" y2="1">
+      <stop stop-color="#6aefd7" />
+      <stop offset="1" stop-color="#008b82" />
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#77a2dc" opacity=".32" />
+    </pattern>
+  </defs>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">
+    <rect x="0" y="0" width="1080" height="394" rx="26" fill="url(#bg)" stroke="none" />
+    <rect x="0" y="0" width="1080" height="394" rx="26" fill="url(#dots)" stroke="none" />
+    <g transform="translate(186 122)">
+      <rect x="-119" y="-62" width="238" height="124" rx="20" fill="white" stroke="#f6fbff" filter="url(#shadow)" />
+      <rect x="-106" y="-48" width="212" height="39" rx="11" fill="#edf3fb" stroke="none" />
+      <rect x="-106" y="7" width="212" height="40" rx="11" fill="#e1efff" stroke="#1576f0" stroke-width="3" />
+      <text x="0" y="-20" text-anchor="middle" fill="#10274e" font-size="23" font-weight="500" letter-spacing="-0.4">All</text>
+      <text x="0" y="35" text-anchor="middle" fill="#074ac5" font-size="23" font-weight="650" letter-spacing="-0.4">Unread</text>
+      <use href="#mark" transform="translate(89 46) scale(0.09846) translate(-516 -498)" />
+    </g>
+    <g transform="translate(363 122)">
+      <path d="M-47 0H46m-11-11L46 0 35 11" fill="none" stroke="#5984c8" stroke-linejoin="round" stroke-linecap="round" stroke-width="4" />
+    </g>
+    <g transform="translate(540 122)">
+      <path d="M0-62Q31-46 55-42V-5Q55 43 0 66Q-55 43-55-5V-42Q-27-46 0-62Z" fill="url(#blue)" stroke="#b4eaff" stroke-width="3" filter="url(#shadow)" />
+      <path d="M-24 0l16 16 32-35" fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="10" />
+    </g>
+    <g transform="translate(715 122)">
+      <path d="M-47 0H46m-11-11L46 0 35 11" fill="none" stroke="#5984c8" stroke-linejoin="round" stroke-linecap="round" stroke-width="4" />
+    </g>
+    <g transform="translate(893 122)">
+      <rect x="-111" y="-62" width="222" height="124" rx="20" fill="white" stroke="#f6fbff" filter="url(#shadow)" />
+      <rect x="-91" y="-44" width="182" height="40" rx="10" fill="#1664e9" stroke="none" />
+      <text x="0" y="-16" text-anchor="middle" fill="white" font-size="22" font-weight="600" letter-spacing="-0.4">Unread</text>
+      <rect x="-88" y="14" width="11" height="11" rx="6" fill="#1473f3" stroke="none" />
+      <rect x="-65" y="14" width="126" height="11" rx="5" fill="#c0d3ed" stroke="none" />
+      <rect x="-88" y="36" width="11" height="11" rx="6" fill="#1473f3" stroke="none" />
+      <rect x="-65" y="36" width="126" height="11" rx="5" fill="#c0d3ed" stroke="none" />
+      <rect x="56" y="8" width="70" height="70" rx="35" fill="url(#green)" stroke="white" stroke-width="4" />
+      <path d="M76 43l11 11 20-23" fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="7" />
+    </g>
+    <g transform="translate(186 253)">
+      <text x="0" y="0" text-anchor="middle" fill="#10274e" font-size="31" font-weight="700" letter-spacing="-1.2">Find the button</text>
+      <text x="0" y="39" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">Match your request</text>
+      <text x="0" y="69" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">to a visible control.</text>
+    </g>
+    <g transform="translate(540 253)">
+      <text x="0" y="0" text-anchor="middle" fill="#10274e" font-size="31" font-weight="700" letter-spacing="-1.2">Check the action</text>
+      <text x="0" y="39" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">Local rules decide to</text>
+      <text x="0" y="69" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">allow, ask or block.</text>
+    </g>
+    <g transform="translate(893 253)">
+      <text x="0" y="0" text-anchor="middle" fill="#10274e" font-size="31" font-weight="700" letter-spacing="-1.2">Verify the result</text>
+      <text x="0" y="39" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">Click once, then check</text>
+      <text x="0" y="69" text-anchor="middle" fill="#3a5277" font-size="24" font-weight="500" letter-spacing="-0.4">that the filter is on.</text>
+    </g>
+  </g>
 </svg>

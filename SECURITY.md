@@ -1,6 +1,17 @@
+<a href="README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/hover-dark.svg">
+    <img src="docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Security Policy
 
 Hover controls desktop UI, captures screenshots when enabled, connects to cloud or local models, and exposes an optional loopback MCP bridge. Security and explicit user consent are core architectural boundaries rather than prompt instructions.
+
+![On macOS, move the mouse or type to pause. Press Escape twice quickly to stop.](docs/img/take-control.svg)
+
+[Report a vulnerability](#reporting-a-vulnerability) · [Desktop access](#desktop-access) · [Test evidence](docs/VERIFICATION.md)
 
 ## Security Model and Boundaries
 
@@ -30,6 +41,12 @@ Hover controls desktop UI, captures screenshots when enabled, connects to cloud 
 
 6. **Voice Session Billing Safeguards**
    - Paid WebSocket voice sessions (Fish Audio Realtime, Gemini Live) enforce write timeouts, periodic keepalives, a 5-minute inactivity timeout, a 30-minute hard session cap, and automatic teardown if the direct-mic webview heartbeat stops.
+
+## Desktop access
+
+Open **Connections > Desktop access** to see which parts of your window Hover can use. The example below shows window labels enabled, Incognito shield on, and both screenshot options off. Titles and labels can still contain sensitive information.
+
+![Desktop access controls for reading labels, skipping private windows, sending images and saving local previews.](docs/img/access.png)
 
 ## Supported Versions
 

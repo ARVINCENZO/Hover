@@ -1,3 +1,10 @@
+<a href="README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/hover-dark.svg">
+    <img src="docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Testing and Verification
 
 Hover includes offline unit tests, Rust backend/policy tests, MCP client integration suites (Node.js and Python), Playwright multi-engine UI/contrast audits, and macOS native Objective-C checks.

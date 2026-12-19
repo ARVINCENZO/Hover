@@ -49,7 +49,7 @@ for (const file of docs) {
   if (!existsSync(file)) continue
   const text = read(file)
   if (/\u2014|\u2013/.test(text)) faults.push(`${file} contains a long dash; use a comma or period`)
-  const links = [...text.matchAll(/\]\(([^)\s]+)\)/g), ...text.matchAll(/src="([^"]+)"/g)].map((m) => m[1])
+  const links = [...text.matchAll(/\]\(([^)\s]+)\)/g), ...text.matchAll(/\b(?:src|srcset|href)="([^"]+)"/g)].map((m) => m[1])
   for (const link of links) {
     if (/^(?:https?:|mailto:|#)/.test(link)) continue
     const target = resolve(dirname(file), link.split('#')[0])

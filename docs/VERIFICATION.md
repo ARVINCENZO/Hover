@@ -1,3 +1,10 @@
+<a href="../README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/img/hover-dark.svg">
+    <img src="../docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # What has been verified, and how
 
 Every claim in the README points at a row here. A row says what ran, on what, and what kind of evidence it is. The kinds are never merged: a build that compiles is not a desktop that works.

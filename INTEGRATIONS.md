@@ -1,6 +1,17 @@
+<a href="README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/hover-dark.svg">
+    <img src="docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Connecting other apps
 
-Choose an execution model for desktop and code requests, a speech service for calls, and an optional Decision 2 key for target selection. The desktop app owns consent. A client cannot change modes or answer a review. The widget saves its control mode and switches model and speech services independently. YOLO skips approval cards only for local typed and voice actions. It does not extend trust to an MCP connection.
+Start with one model for desktop and code requests. Add a voice service if you want to talk. A separate Google AI Studio key lets Decision 2 help choose controls. Changing your model or voice keeps your control mode intact.
+
+![Three ways to connect Hover. Use a subscription through a CLI, add a hosted API key or connect a local model.](docs/img/connections-map.svg)
+
+**Connecting a coding agent?** [Set up the MCP bridge](#connect-an-mcp-client). Only you can approve desktop actions in Hover. A connected client cannot change modes or answer its own approval request, even in YOLO mode.
 
 [Setup](README.md) · [Read-only Python client](examples/read_status.py) · [Running the checks](TESTING.md) · [Security policy](SECURITY.md)
 

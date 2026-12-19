@@ -1,3 +1,10 @@
+<a href="../README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/img/hover-dark.svg">
+    <img src="../docs/img/hover-light.svg" width="126" alt="Hover home">
+  </picture>
+</a>
+
 # Hover on Linux
 
 Linux is a preview. The app builds, its tests pass and the interface starts. **Hover cannot read or control other windows on Linux yet.** It says so in the interface and in `reflexdesk doctor`, and requests that need the desktop get a plain message instead of a platform-specific failure.
