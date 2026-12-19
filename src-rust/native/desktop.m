@@ -1767,7 +1767,14 @@ int rd_hit(int pid, unsigned int wid, double x, double y) {
             if ([d[(id)kCGWindowNumber] unsignedIntValue] == wid &&
                 [d[(id)kCGWindowOwnerPID] intValue] == pid)
                 return verifyPoint && !pointReaches(pid, wid, p) ? 5 : 0;
-            if (systemCursor(d) || systemPlane(d, p)) {
+            // A window above the status layer may be a click-through overlay, such
+            // as a screen recorder's capture frame. Do not refuse on its layer
+            // alone: keep going and let the exact hit test below decide whether
+            // the point really reaches the target. An opaque window still fails
+            // that test. Hover's own windows are handled by the caller.
+            if (systemCursor(d) || systemPlane(d, p) ||
+                ([d[(id)kCGWindowLayer] intValue] >= 25 &&
+                 [d[(id)kCGWindowOwnerPID] intValue] != getpid())) {
                 verifyPoint = true;
                 continue;
             }

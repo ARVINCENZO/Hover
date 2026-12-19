@@ -246,7 +246,11 @@ pub trait DesktopDriver: Send + Sync + 'static {
         p.monitor && p.accessibility
     }
     fn require_control(&self) -> Result<()> {
-        ensure!(self.drive_ready(), "{}", self.permissions().control_issue());
+        ensure!(
+            self.drive_ready(),
+            "{}",
+            self.permissions().control_issue_on(&self.supports())
+        );
         Ok(())
     }
     fn permissions_page(&self, kind: &str) -> Result<()>;

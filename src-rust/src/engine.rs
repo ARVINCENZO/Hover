@@ -156,6 +156,9 @@ pub fn understand(intent: &str, confidence: f64, plan: bool, said: &str) -> Unde
     static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r#"(?i)\b(?:call(?:ed)?|name[d]?|titled|as) (?:it |that |this )?["“']?([^"”']{2,60}?)["”']?[.!?]*$"#).unwrap()
     });
+    static CALLED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)\b(?:call(?:ed)?|name[d]?|titled) (?:it |that |this )?["“']?([^"”']{2,60}?)["”']?[.!?]*$"#).unwrap()
+    });
     static NUMBER: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\b([0-9]{1,3})\b").unwrap());
     static COUNT: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -190,13 +193,19 @@ pub fn understand(intent: &str, confidence: f64, plan: bool, said: &str) -> Unde
         _ if !sure => None,
         "stop_current_task" => fixed("stop"),
         "list_workflows" => fixed("list saved workflows"),
-        "save_workflow" => match NAME.captures(text).map(|m| m[1].trim().to_owned()) {
-            // "save it as a workflow" names nothing.
-            Some(name) if !name.to_lowercase().contains("workflow") => {
-                Some(format!("save this workflow as {name}"))
+        "save_workflow" => {
+            // "called X" and "named X" name the workflow. A bare "as X" does
+            // too, unless X is the word workflow itself ("as a workflow").
+            let name = CALLED
+                .captures(text)
+                .or_else(|| NAME.captures(text))
+                .map(|m| m[1].trim().to_owned())
+                .filter(|name| !name.to_lowercase().contains("workflow"));
+            match name {
+                Some(name) => Some(format!("save this workflow as {name}")),
+                None => fixed("save this workflow"),
             }
-            _ => fixed("save this workflow"),
-        },
+        }
         "remember_fact" => REMEMBER
             .captures(text)
             .map(|m| format!("remember {}", m[1].trim())),
@@ -3532,5 +3541,115 @@ mod asset_tests {
             json!({"image":true,"loaded":false,"message":"Image ready"})
         );
         assert!(voice_asset(&mut result).is_none());
+    }
+}
+
+#[cfg(test)]
+mod understanding_tests {
+    use super::*;
+
+    #[test]
+    fn a_classified_intent_becomes_an_existing_local_command_or_nothing() {
+        let said = |intent: &str, confidence: f64, text: &str| {
+            understand(intent, confidence, false, text).canonical
+        };
+        assert_eq!(
+            said("stop_current_task", 0.95, "hold on, quit that").as_deref(),
+            Some("stop")
+        );
+        // Stopping needs more confidence than any other rewrite.
+        assert_eq!(said("stop_current_task", 0.85, "that's enough"), None);
+        assert_eq!(
+            said("volume_down", 0.85, "way too loud").as_deref(),
+            Some("volume down")
+        );
+        assert_eq!(said("volume_down", 0.7, "way too loud"), None);
+        assert_eq!(
+            said("set_volume_level", 0.9, "put the sound at 35 percent").as_deref(),
+            Some("volume 35")
+        );
+        // A needed argument that is not in the words means no rewrite.
+        assert_eq!(
+            said("set_volume_level", 0.9, "put the sound at a nice level"),
+            None
+        );
+        assert_eq!(
+            said(
+                "save_workflow",
+                0.95,
+                "Save what you just did as a workflow called Weekly Report."
+            )
+            .as_deref(),
+            Some("save this workflow as Weekly Report")
+        );
+        assert_eq!(
+            said(
+                "save_workflow",
+                0.95,
+                "keep that routine and name it inbox zero"
+            )
+            .as_deref(),
+            Some("save this workflow as inbox zero")
+        );
+        assert_eq!(
+            said("save_workflow", 0.95, "save it as a workflow").as_deref(),
+            Some("save this workflow")
+        );
+        assert_eq!(
+            said(
+                "open_listed_links",
+                0.9,
+                "pop the top four search results into their own tabs"
+            )
+            .as_deref(),
+            Some("open the first four links in new tabs")
+        );
+        assert_eq!(
+            said(
+                "remember_fact",
+                0.9,
+                "can you make a note that my locker is 214"
+            )
+            .as_deref(),
+            Some("remember my locker is 214")
+        );
+        // Every rewrite must be something a local rule already accepts.
+        for (intent, text) in [
+            ("stop_current_task", "quit it"),
+            ("list_workflows", "what routines have I got"),
+            ("save_workflow", "keep how you did that"),
+            ("volume_up", "louder"),
+            ("mute_sound", "silence the computer"),
+            ("dark_mode", "go dark"),
+            ("light_mode", "too dark, go bright"),
+            ("tile_window_left", "shove this to the left"),
+            ("maximize_window", "make this fill the screen"),
+            ("close_opened_tabs", "get rid of the ones you opened"),
+            ("open_listed_links", "open everything listed here"),
+            ("image_warmer", "the picture feels cold"),
+            ("web_research", "dig into heat pump rebates"),
+            ("ask_about_screen", "what am I looking at"),
+            ("generate_image", "a poster for the bake sale"),
+        ] {
+            let canonical = said(intent, 0.97, text).unwrap_or_else(|| panic!("{intent}"));
+            let seen = preview::preview(&canonical, preview::Context::default());
+            assert!(
+                !seen.route.starts_with("lane.") || seen.route == "lane.answer" && intent == "x",
+                "{intent} became {canonical:?}, which no local rule accepts ({})",
+                seen.route
+            );
+        }
+    }
+
+    #[test]
+    fn a_lane_intent_or_an_unsure_answer_never_rewrites_the_request() {
+        let seen = understand("conversation", 0.97, false, "why is the sky blue");
+        assert_eq!(seen.canonical, None);
+        assert_eq!(seen.lane, Some((Lane::VoiceAnswerOnly, false)));
+        let seen = understand("desktop_action", 0.9, true, "rename this file to draft");
+        assert_eq!(seen.canonical, None);
+        assert_eq!(seen.lane, Some((Lane::DesktopReflex, true)));
+        let unsure = understand("mute_sound", 0.3, false, "hmm");
+        assert_eq!((unsure.canonical, unsure.lane), (None, None));
     }
 }
