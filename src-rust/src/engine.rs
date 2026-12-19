@@ -1496,13 +1496,18 @@ impl Runtime {
         let item = pending.take().unwrap();
         drop(pending);
         if allow {
-            ensure!(self.lock.approved(item.ticket), "Run cancelled")
+            ensure!(self.lock.approved(item.ticket), "Run cancelled");
+            item.answer
+                .send(true)
+                .map_err(|_| anyhow::anyhow!("Approval no longer active"))?;
         } else {
-            self.lock.finish(item.ticket)
+            // Tell the waiting step first, then end the run. Ending the run
+            // wakes its cancellation watcher, which can drop the waiting step
+            // before the answer is delivered. A refusal has done its job
+            // either way, so a step that is already gone is not an error.
+            let _ = item.answer.send(false);
+            self.lock.finish(item.ticket);
         }
-        item.answer
-            .send(allow)
-            .map_err(|_| anyhow::anyhow!("Approval no longer active"))?;
         self.event("dismiss", json!({"req_id":item.card.req_id}));
         self.changed.notify_waiters();
         Ok(())
