@@ -6,9 +6,13 @@
 //!   clang -fobjc-arc -framework Cocoa scripts/fixture-window.m -o /tmp/hover-fixture
 //!   HOVER_DATA_DIR=/tmp/hover-native cargo run --example native_check -- /tmp/hover-fixture
 //!
-//! It clicks one button with Decision 2 choosing the target, then one with
-//! Decision 2 turned off, and prints what the fixture saw and what each
-//! request's trace recorded. It only ever acts on the fixture window.
+//! Runs four checks against the fixture window:
+//! 1. Click with Decision 2 choosing the target.
+//! 2. Click with Decision 2 turned off (main model chooses).
+//! 3. Click through a separate-process click-through overlay at layer > 25
+//!    (simulating a screen recorder's capture frame).
+//! 4. Refusal under a separate-process opaque overlay at layer > 25 covering
+//!    the target button (must send zero clicks).
 #[cfg(not(target_os = "macos"))]
 fn main() {
     eprintln!("This check drives a macOS fixture window.");
@@ -47,10 +51,10 @@ async fn check() -> anyhow::Result<()> {
         platform::{DesktopDriver, Native},
         settings::{isolated_dir, Keys, Prefs, Vessel},
     };
-    use serde_json::json;
+    use serde_json::{json, Value};
     use std::{
         io::{BufRead, BufReader},
-        process::{Command, Stdio},
+        process::{Child, Command, Stdio},
         sync::{mpsc, Arc},
         time::Duration,
     };
@@ -70,19 +74,85 @@ async fn check() -> anyhow::Result<()> {
     });
     eprintln!("waiting for the fixture window");
     let ready = clicks.recv_timeout(Duration::from_secs(10))?;
-    ensure!(ready.contains("ready"), "The fixture did not start");
+    let ready_json: Value = serde_json::from_str(&ready).context("Bad fixture ready JSON")?;
+    ensure!(ready_json["ready"] == true, "The fixture did not start");
+    let frame: [f64; 4] = [
+        ready_json["frame"][0].as_f64().unwrap_or(100.0),
+        ready_json["frame"][1].as_f64().unwrap_or(100.0),
+        ready_json["frame"][2].as_f64().unwrap_or(730.0),
+        ready_json["frame"][3].as_f64().unwrap_or(220.0),
+    ];
     tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let spawn_overlay = |mode: &str| -> anyhow::Result<Child> {
+        let mut ov = Command::new(&fixture)
+            .args([
+                format!("--overlay={mode}"),
+                format!("{:.1}", frame[0]),
+                format!("{:.1}", frame[1]),
+                format!("{:.1}", frame[2]),
+                format!("{:.1}", frame[3]),
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("Could not start overlay fixture")?;
+        let mut line = String::new();
+        let mut reader = BufReader::new(ov.stdout.take().context("No overlay stdout")?);
+        reader.read_line(&mut line)?;
+        ensure!(
+            line.contains("overlay_ready"),
+            "Overlay did not report ready: {line}"
+        );
+        Ok(ov)
+    };
 
     let keys = Keys::load(false);
     let mut report = Vec::new();
-    for (name, reflex, goal, button) in [
-        ("decision_2_on", true, "Click Refresh", "Refresh"),
-        ("decision_2_off", false, "Click Export", "Export"),
+    for (name, reflex, overlay, goal, button, expect_click) in [
+        (
+            "decision_2_on",
+            true,
+            None,
+            "Click Refresh",
+            "Refresh",
+            true,
+        ),
+        (
+            "decision_2_off",
+            false,
+            None,
+            "Click Export",
+            "Export",
+            true,
+        ),
+        (
+            "overlay_passthrough",
+            true,
+            Some("passthrough"),
+            "Click Archive",
+            "Archive",
+            true,
+        ),
+        (
+            "overlay_opaque",
+            true,
+            Some("opaque"),
+            "Click Preview",
+            "Preview",
+            false,
+        ),
     ] {
         if reflex && !keys.present("google") {
             report.push(json!({"case":name,"skipped":"no Google API key"}));
             continue;
         }
+        let mut overlay_child = if let Some(mode) = overlay {
+            let child = spawn_overlay(mode)?;
+            tokio::time::sleep(Duration::from_millis(450)).await;
+            Some(child)
+        } else {
+            None
+        };
         let prefs = Prefs {
             screen: true,
             reflex,
@@ -126,13 +196,26 @@ async fn check() -> anyhow::Result<()> {
         eprintln!("{name}: finished");
         let took = started.elapsed().as_millis();
         let clicked = clicks
-            .recv_timeout(Duration::from_millis(1500))
+            .recv_timeout(Duration::from_millis(1200))
             .unwrap_or_default();
+        if let Some(mut ov) = overlay_child.take() {
+            let _ = ov.kill();
+            let _ = ov.wait();
+        }
+        let saw_button = clicked.contains(button);
+        let passed = if expect_click {
+            saw_button
+        } else {
+            !saw_button && clicked.is_empty()
+        };
         report.push(json!({
             "case": name,
+            "overlay": overlay,
             "request": goal,
+            "expect_click": expect_click,
             "fixture_saw": clicked,
-            "right_button": clicked.contains(button),
+            "right_button": saw_button,
+            "passed": passed,
             "ms_total": took,
             "permissions": permissions,
             "result": match &outcome {
@@ -143,6 +226,7 @@ async fn check() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let _ = child.kill();
+    let _ = child.wait();
     println!("{}", serde_json::to_string_pretty(&json!(report))?);
     Ok(())
 }
