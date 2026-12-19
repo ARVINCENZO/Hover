@@ -6,6 +6,10 @@ Choose an execution model for desktop and code requests, a speech service for ca
 
 ## Pick a configuration
 
+<p align="center">
+  <img src="docs/img/connections.png" alt="Hover Connections view showing Execution model, ChatGPT and Claude subscriptions, and Connection policy." width="88%">
+</p>
+
 | Goal | Model | Target selection | Voice | Other services |
 | --- | --- | --- | --- | --- |
 | Use an existing subscription | ChatGPT via Codex or Claude via Claude Code | Model, or Decision 2 with a Google key | Text only, Fish Audio Live 3, Fish Realtime, Gemini Live 1, Gemini Live Duplex 1 or Gemini 4 Live | Optional |
@@ -96,7 +100,7 @@ agy mcp add reflexdesk -- '/Applications/Hover.app/Contents/MacOS/reflexdesk' mc
 
 Antigravity runs under your own Google sign-in. Hover never sees it. Each desktop request the agent makes needs your approval in Hover, in every mode. Decision 2, Gemini voice and Studio images are separate Google API features and still need `GOOGLE_API_KEY`.
 
-The command format was checked against `agy` 1.5.22. The end-to-end path has not been exercised yet: see `docs/VERIFICATION.md`.
+`agy mcp add` registration with this command format was verified live on `agy` 1.5.22. A live authenticated prompt turn calling Hover tools has not been exercised yet: see `docs/VERIFICATION.md`.
 
 ### About subscription sign-ins
 

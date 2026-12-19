@@ -25,7 +25,7 @@ Hover was built and filmed on a Mac. That is where it is solid. Read this table 
 | Builds, tests pass | Yes `V1` `V3` | Yes in CI `V4` | Yes `V6` |
 | App starts, interface ready | Yes `V7` | Yes in CI `V5` | Yes under a virtual display `V6` |
 | Chat, memory, research, Studio, MCP bridge | Yes | Expected, not exercised by a person | Expected, not exercised by a person |
-| Read windows, click, type | Yes `V8` | Code complete, **never run on a real desktop** | Not available |
+| Read windows, click, type | Yes `V8` `V18` | Code complete, **never run on a real desktop** | Not available |
 | Pause when you move the mouse, stop on double Escape | Yes | Code complete, not verified | Not available |
 | Tab batches, displays, window and system commands | Yes | Not available yet | Not available |
 | Voice | Works on the author's Mac. Not re-verified at a microphone for this release | Not verified | Not verified |
@@ -178,7 +178,8 @@ It does not skip model calls, and we have not measured it making anything faster
 
 ## Safety
 
-- **A local gate in front of every input.** [guard.rs](src-rust/src/guard.rs) decides block, ask, or allow in Rust on your machine. Private browser windows, password fields and protected apps are refused whatever a model says.
+- **A local gate in front of every input.** [guard.rs](src-rust/src/guard.rs) decides block, ask, or allow in Rust on your machine. Password managers, password fields and protected apps are always refused whatever a model says.
+- **Incognito shield (on by default).** Under **Connections > Desktop access**, Hover avoids reading anything in Incognito, InPrivate or Private Browsing windows: no text, controls, URLs, OCR or screenshots, including browsers like Safari and Chrome that omit "Incognito" or "Private" from window titles (`V19`).
 - **Take over at any time.** Move the mouse or type and Hover pauses. Press **Escape twice** and everything stops, including a live call.
 - **Safety mode (default)** shows a 45-second approval card for anything that sends, buys, deletes or changes access. **YOLO mode** skips the card for your own requests and keeps every other check. Requests from connected MCP clients always need approval.
 - **Prompt injection.** Screen text that tries to instruct an assistant stops the task before anything is sent to a model. Checked by a local rule and, with a key, by Decision 2 (`V10`).

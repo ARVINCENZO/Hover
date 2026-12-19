@@ -18,10 +18,10 @@ Dates are 19 December 2026 unless stated. "Held-out" means the cases were writte
 
 | ID | Class | What ran | Result |
 | --- | --- | --- | --- |
-| V1 | U | `npm test` (66 tests), `cargo test` (262 tests), `cargo clippy` with warnings denied, `cargo check --no-default-features` on macOS | Pass |
+| V1 | U | `npm test` (66 tests), `cargo test` (264 tests), `cargo clippy` with warnings denied, `cargo check --no-default-features` on macOS | Pass |
 | V2 | H | `npm run audit:ui`: every view of the real interface in Chromium and WebKit, accessible names, contrast, layout at several widths | 198 view renders, 0 faults |
 | V3 | C | CI on macOS 15 (Apple silicon): build, tests, UI audit, MCP client checks, launch check, universal app and disk image | Pass |
-| V4 | C | CI on Windows Server 2025 x64 and Windows 11 arm64: build, lint, tests, MCP client checks, installers | See the latest run on the Actions tab |
+| V4 | C | CI on Windows Server 2025 x64 and Windows 11 arm64: build, lint, tests, MCP client checks, launch check, installers | Pass on both x64 and arm64 |
 | V5 | C | CI launch check on Windows x64: the built app started on a throwaway profile and the interface reported ready | Pass (first observed 19 December) |
 | V6 | C | Ubuntu 24.04, container (arm64) and CI runner (x64): build, lint, tests, launch check under a virtual display | Build, lint and launch check pass. Desktop control reported unavailable, as designed |
 | V7 | N | macOS: the app started on an empty isolated profile with no keys, reported ready in 0.6 s, made no network connection in 5 s, and a second copy on the same profile exited with a clear message | Pass |
@@ -35,6 +35,8 @@ Dates are 19 December 2026 unless stated. "Held-out" means the cases were writte
 | V15 | U | Windows capture rules as pure functions: a maximized window is captured, hidden, cloaked and click-through windows are not occluders, a title change keeps window identity | Pass on every host |
 | V16 | U | Voice meter and spectrum: analysers drain into a silent sink, silence and mute rest, the renderer idles; microphone errors map to plain messages | Pass |
 | V17 | U | Requests that say not to do something never take that action (13 cases); connected clients cannot reach memory however the request is capitalized | Pass |
+| V18 | N | macOS: `examples/native_check` overlay hit test against separate-process windows at layer 26 (`NSStatusWindowLevel + 1`) | Click-through overlay (`ignoresMouseEvents = YES`) passed through and clicked `Archive` in 257 ms; opaque overlay (`ignoresMouseEvents = NO`) refused `Preview` with 0 clicks in 231 ms |
+| V19 | U, N | Incognito shield (`guard.rs` unit tests) and first-run single-credential `doctor` matrix across 7 isolated profiles | Incognito/Private titles and browser chrome badges blocked by default; normal "private equity" page not falsely flagged; password managers stay blocked even with Incognito shield off; all 7 single-credential isolated profiles (`google`, `openai`, `anthropic`, `openrouter`, `claude`, `fish`, `none`) select the expected provider or voice |
 
 ## Not verified
 
@@ -48,8 +50,8 @@ These are the honest gaps. Each is a place where a real person at a real machine
 | Voice with a real microphone and speakers: meters moving with your voice, barge-in, echo on speakers | **L, not run.** The meter fix is verified at harness level only |
 | Fish Audio Live 3 turn-taking on a new Fish account with default agent settings | **X** |
 | Tab batches on sites other than the fixtures; Safari, Arc, Brave, Edge, Firefox | **X.** Development used Chrome |
-| The overlay hit test under a real opaque occluder and a real screen recorder | **X.** Ported from the build used on camera, exercised only by ordinary clicks |
-| Antigravity CLI as an MCP client of Hover, end to end | **X.** The registration command matches the CLI's own help (1.5.22) |
+| The overlay hit test under a commercial screen recorder | **X** for third-party recorders specifically; separate-process click-through and opaque layer-26 overlays are verified natively (`V18`) |
+| Antigravity CLI as an MCP client of Hover, live authenticated turn | **X.** `agy mcp add` registration verified live on `agy` 1.5.22; live prompt turn requires interactive Google OAuth sign-in |
 | Notarized macOS builds and signed Windows installers | Not produced. Build from source, or expect Gatekeeper and SmartScreen prompts |
 | Speed of saved workflows | Not measured. A saved workflow guides the planner. It does not skip model calls |
 

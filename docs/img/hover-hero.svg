@@ -19,9 +19,9 @@
 <text x="88" y="258" font-size="25" fill="#a9c6e6">Talk to your desktop. It clicks, with a safety gate</text>
 <text x="88" y="292" font-size="25" fill="#a9c6e6">in front of every action.</text>
 <g font-size="15" font-weight="600" fill="#dcebfa">
-<rect x="88" y="326" width="124" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="150" y="348" text-anchor="middle">open source</text>
-<rect x="224" y="326" width="176" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="312" y="348" text-anchor="middle">bring your own model</text>
-<rect x="412" y="326" width="150" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="487" y="348" text-anchor="middle">local first</text>
+<rect x="88" y="326" width="128" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="152" y="348" text-anchor="middle">open source</text>
+<rect x="228" y="326" width="194" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="325" y="348" text-anchor="middle">bring your own model</text>
+<rect x="434" y="326" width="114" height="34" rx="17" fill="#132c4d" stroke="#2d5a92"/><text x="491" y="348" text-anchor="middle">local first</text>
 </g>
 </g>
 <!-- desktop window -->

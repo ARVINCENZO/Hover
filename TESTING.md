@@ -5,7 +5,7 @@ Hover includes offline unit tests, Rust backend/policy tests, MCP client integra
 ## Prerequisites
 
 - **Node.js 24+**
-- **Rust stable toolchain** (`rustfmt`, `clippy`)
+- **Rust 1.95+** (`rustfmt`, `clippy`)
 - **macOS:** Xcode Command Line Tools (`clang`) and Python 3.12+
 - **Optional:** `uv` (for Python MCP tests) and Playwright browsers (`npx playwright install chromium webkit`)
 
@@ -18,6 +18,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 npm test
 npm run check:installer
+npm run check:claims
 
 cargo fmt --manifest-path src-rust/Cargo.toml --check
 cargo clippy --locked --manifest-path src-rust/Cargo.toml --all-targets -- -D warnings

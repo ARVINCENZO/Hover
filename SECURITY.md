@@ -6,7 +6,8 @@ Hover controls desktop UI, captures screenshots when enabled, connects to cloud 
 
 1. **Native Rust Policy Gate (`src-rust/src/guard.rs`)**
    - Every proposed desktop action passes through local Rust policy evaluation before OS input is dispatched.
-   - Protected targets, private/incognito browser windows, password fields, and suspected prompt-injection regions are blocked locally regardless of model output.
+   - Protected targets, password managers, password fields, and suspected prompt-injection regions are always blocked locally regardless of model output.
+   - **Incognito shield (on by default in Connections > Desktop access)** avoids reading text, controls, URLs, OCR, or screenshots from Incognito, InPrivate, and Private Browsing windows (detecting both window titles and browser toolbar chrome when titles omit "Incognito" or "Private").
    - **Safety mode** requires explicit, single-action, time-bounded (45-second) local approval for sensitive applications, external effects, purchases, sends, deletions, and external client requests (and for link clicks/typing when Decision 2 is disabled).
    - **YOLO mode** skips approval cards only for your own local typed and spoken requests. External MCP clients still require local approval in both Safety and YOLO modes, and protected targets, injection detection, and stale-window checks always remain active.
 

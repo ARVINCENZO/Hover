@@ -5,7 +5,7 @@ Thanks for your interest in improving Hover. Every pull request should preserve 
 ## Prerequisites
 
 - **Node.js 24+** (`npm`)
-- **Rust stable toolchain** with `rustfmt` and `clippy`
+- **Rust 1.95+** with `rustfmt` and `clippy`
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`) and Python 3.12+
 - **Windows:** MSVC C++ Build Tools, Windows SDK, and WebView2 Runtime
 - Optional for Python MCP client tests: `uv`
@@ -28,6 +28,7 @@ Run these checks from the repository root:
 npm run build
 npm test
 npm run check:installer
+npm run check:claims
 cargo fmt --manifest-path src-rust/Cargo.toml --check
 cargo clippy --locked --manifest-path src-rust/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path src-rust/Cargo.toml

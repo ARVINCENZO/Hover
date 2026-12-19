@@ -7,7 +7,7 @@
 // 2. The README never says an untested platform was tested or works, unless
 //    the same sentence says it was not.
 // 3. Every local link and image in the README and docs points at a file that exists.
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 const read = (path) => readFileSync(path, 'utf8')
@@ -33,18 +33,36 @@ for (const sentence of readme.replace(/\n(?!\n)/g, ' ').split(/(?<=[.!?])\s+|\n\
       faults.push(`README overclaims: "${sentence.trim().slice(0, 140)}"`)
 }
 
-for (const file of ['README.md', 'docs/VERIFICATION.md', 'docs/DECISION-2.md', 'docs/LINUX.md', 'INTEGRATIONS.md', 'TESTING.md']) {
+const docs = [
+  'README.md',
+  'CHANGELOG.md',
+  'CONTRIBUTING.md',
+  'INTEGRATIONS.md',
+  'SECURITY.md',
+  'TESTING.md',
+  'docs/VERIFICATION.md',
+  'docs/DECISION-2.md',
+  'docs/LINUX.md',
+]
+const referenced = new Set()
+for (const file of docs) {
   if (!existsSync(file)) continue
   const text = read(file)
+  if (/\u2014|\u2013/.test(text)) faults.push(`${file} contains a long dash; use a comma or period`)
   const links = [...text.matchAll(/\]\(([^)\s]+)\)/g), ...text.matchAll(/src="([^"]+)"/g)].map((m) => m[1])
   for (const link of links) {
     if (/^(?:https?:|mailto:|#)/.test(link)) continue
     const target = resolve(dirname(file), link.split('#')[0])
+    referenced.add(target)
     if (link.split('#')[0] && !existsSync(target)) faults.push(`${file} links to a missing file: ${link}`)
   }
 }
-
-if (/\u2014|\u2013/.test(readme + record)) faults.push('Use a comma or a period instead of a long dash')
+if (existsSync('docs/img')) {
+  for (const name of readdirSync('docs/img')) {
+    const full = resolve('docs/img', name)
+    if (!referenced.has(full)) faults.push(`docs/img/${name} is not referenced by any doc`)
+  }
+}
 
 if (faults.length) {
   console.error(faults.join('\n'))
