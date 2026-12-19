@@ -604,7 +604,7 @@ function renderStatus() {
   const setupStatus = floating && widgetView === 'setup' && accessPrompt(state, '', true).label
   const msg =
     {
-      idle: live ? voiceText || 'Voice on' : setupStatus || 'Ready',
+      idle: live ? voiceText || 'Voice on' : setupStatus || (state?.needs ? 'Set up a model' : 'Ready'),
       review: 'Review action',
       paused: 'Paused by input',
       running: statusStep || 'Working',

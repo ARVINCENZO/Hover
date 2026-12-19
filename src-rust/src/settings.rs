@@ -816,11 +816,15 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
         .unwrap_or_else(|| {
             let mut p = Prefs::default();
             if !keys.present("google") {
-                p.vessel = if dirs::home_dir().is_some_and(|d| d.join(".codex/auth.json").is_file())
-                {
+                // Pick from what is installed. Whether a command line tool
+                // is signed in is checked by asking the tool, in Connections.
+                // Hover does not look inside another tool's files.
+                p.vessel = if crate::providers::executable("codex").is_some() {
                     Vessel::Codex
                 } else if keys.present("claude") {
                     p.claude_use_token = true;
+                    Vessel::Claude
+                } else if crate::providers::executable("claude").is_some() {
                     Vessel::Claude
                 } else {
                     Vessel::Local
@@ -832,6 +836,10 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
                 } else {
                     Speech::Text
                 };
+            } else if keys.agent.is_empty() {
+                // Live 3 needs a private Fish Agent to be set up first.
+                // Realtime works with the key alone.
+                p.voice = Speech::FishRealtime;
             }
             p
         })

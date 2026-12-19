@@ -51,7 +51,7 @@ export function bridgePanel({ send, current, notify, protect }) {
     const dialog = $('#dialog')
     dialog.innerHTML = `<form id="client-config"><div class="panel-head"><h2>Connect an MCP client</h2><button type="button" class="quiet" id="close-config">Done</button></div>
       <p class="hint">Start the local bridge and add this entry in your client. Restart the client after changing access. Keep the app in its final location.</p>
-      <label>Format${select('format-choice', { desktop: 'Desktop client JSON', toml: 'Codex TOML', editor: 'VS Code JSON', command: 'Executable path' }, 'Client format')}</label>
+      <label>Format${select('format-choice', { desktop: 'Desktop client JSON', toml: 'Codex TOML', editor: 'VS Code JSON', antigravity: 'Antigravity CLI command', command: 'Executable path' }, 'Client format')}</label>
       <label>Local configuration<textarea id="config-text" rows="8" readonly autocomplete="off" spellcheck="false"></textarea></label>
       <div class="button-row"><span class="hint" id="config-note">No credentials included.</span><button type="button" id="copy-config" class="soft push">${icon('copy')} Copy</button></div>
     </form>`

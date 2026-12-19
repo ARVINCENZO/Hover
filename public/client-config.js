@@ -17,6 +17,13 @@ export function clientConfig(style, launch) {
   if (style === 'editor')
     return JSON.stringify({ servers: { reflexdesk: { type: 'stdio', command, args } } }, null, 2)
   if (style === 'desktop') return JSON.stringify({ mcpServers: { reflexdesk: { command, args } } }, null, 2)
+  // The Antigravity CLI registers a server with one command. Quote the path
+  // for a POSIX shell, or for PowerShell when it is a Windows path.
+  if (style === 'antigravity') {
+    const windows = /^[a-z]:\\/i.test(command)
+    const quoted = windows ? `'${command.replace(/'/g, "''")}'` : `'${command.replace(/'/g, `'\\''`)}'`
+    return `agy mcp add reflexdesk -- ${quoted} mcp`
+  }
   if (style === 'command') return command
   throw Error('Choose an MCP client format.')
 }
