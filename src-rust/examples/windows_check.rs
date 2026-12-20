@@ -15,7 +15,7 @@ mod check {
     use anyhow::{ensure, Context, Result};
     use reflexdesk::{
         guard::Interlock,
-        model::{Action, Gesture, WindowInfo},
+        model::{Action, Gesture, Rect, Target, WindowInfo},
         platform::{DesktopDriver, Native},
     };
     use std::{
@@ -29,13 +29,26 @@ mod check {
         time::{Duration, Instant},
     };
     use windows::Win32::{
-        System::Threading::CREATE_NO_WINDOW,
+        Foundation::{HWND, RECT},
+        System::{Com::*, Threading::CREATE_NO_WINDOW},
         UI::{
+            Accessibility::{
+                CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ButtonControlTypeId,
+            },
             HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
             Input::KeyboardAndMouse::*,
             WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId},
         },
     };
+
+    fn rect(r: RECT) -> Rect {
+        Rect {
+            x: r.left.into(),
+            y: r.top.into(),
+            w: (r.right - r.left).into(),
+            h: (r.bottom - r.top).into(),
+        }
+    }
 
     struct Sample(Child);
     impl Drop for Sample {
@@ -77,26 +90,59 @@ mod check {
             Ok(())
         }
 
-        fn button(&self, title: &str, label: &str) -> Result<(WindowInfo, Action)> {
+        fn button(
+            &self,
+            api: &IUIAutomation,
+            title: &str,
+            label: &str,
+        ) -> Result<(WindowInfo, Action)> {
             let id = self.front(title).context("Lost fixture focus")?;
-            let f = Native.observe(false)?;
+            let pid = self.0.id();
+            // Observe only the checked HWND. A foreground scan could switch to
+            // another application or fall back to a screenshot during focus loss.
+            let mut button = None;
+            let bounds = unsafe {
+                let root = api.ElementFromHandle(HWND(id as usize as *mut _))?;
+                ensure!(
+                    root.CurrentProcessId()? as u32 == pid,
+                    "Fixture process changed"
+                );
+                let controls = root.FindAll(TreeScope_Descendants, &api.CreateTrueCondition()?)?;
+                for i in 0..controls.Length()? {
+                    let item = controls.GetElement(i)?;
+                    if item.CurrentProcessId()? as u32 == pid
+                        && item.CurrentControlType()? == UIA_ButtonControlTypeId
+                        && item.CurrentName()? == label
+                        && item.CurrentIsEnabled()?.as_bool()
+                        && !item.CurrentIsOffscreen()?.as_bool()
+                    {
+                        ensure!(button.is_none(), "Ambiguous button");
+                        button = Some(rect(item.CurrentBoundingRectangle()?));
+                    }
+                }
+                rect(root.CurrentBoundingRectangle()?)
+            };
+            let rect = button.context("Missing sample button")?;
             ensure!(
-                f.window.id == id
-                    && f.window.pid == self.0.id()
-                    && f.window.title == title
-                    && self.front(title) == Some(id),
-                "Unexpected foreground window"
+                rect.valid() && bounds.contains(rect.center()),
+                "Button outside fixture"
             );
-            let mut buttons = f
-                .targets
-                .iter()
-                .filter(|t| t.role == "button" && t.label == label && t.is_button_or_link());
-            let target = buttons.next().context("Missing sample button")?.clone();
-            ensure!(buttons.next().is_none(), "Ambiguous button");
+            ensure!(self.front(title) == Some(id), "Fixture lost focus");
             Ok((
-                f.window,
+                WindowInfo {
+                    id,
+                    pid,
+                    title: title.into(),
+                    bounds,
+                    ..Default::default()
+                },
                 Action {
-                    target,
+                    target: Target {
+                        label: label.into(),
+                        role: "button".into(),
+                        rect,
+                        ..Default::default()
+                    },
                     gesture: Gesture::Click,
                 },
             ))
@@ -130,6 +176,15 @@ mod check {
             "Use --run on an idle Windows desktop"
         );
         unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)? }
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? }
+        let result = run_fixture();
+        unsafe { CoUninitialize() };
+        result
+    }
+
+    fn run_fixture() -> Result<()> {
+        let api: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)? };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let first = format!("Hover sample {id} 0 0");
         let updated = format!("Hover sample {id} 1 0");
@@ -158,13 +213,13 @@ mod check {
         let ticket = lock.begin().context("Monitor busy")?;
         thread::sleep(Duration::from_millis(900));
         let (target, click) = sample
-            .button(&first, "Refresh sample")
+            .button(&api, &first, "Refresh sample")
             .context("Before refresh")?;
         Native.dispatch(&target, &click, &lock, ticket)?;
         println!("Dispatched refresh to the sample window");
         sample.wait(&updated, 2).context("Confirming refresh")?;
         let (result, _) = sample
-            .button(&updated, "Refresh verified")
+            .button(&api, &updated, "Refresh verified")
             .context("Verifying refresh")?;
         ensure!(target.id == result.id, "Unexpected result window");
         println!("PASS: verified one refresh on the original window");
@@ -177,7 +232,7 @@ mod check {
         sample
             .wait(&other, 4)
             .context("Waiting for second window")?;
-        let (decoy, another) = sample.button(&other, "Other sample")?;
+        let (decoy, another) = sample.button(&api, &other, "Other sample")?;
         ensure!(
             target.id != decoy.id,
             "Expected a different foreground handle"
@@ -188,12 +243,28 @@ mod check {
             lock.state()
         );
         ensure!(
-            click.target.rect.contains(another.target.rect.center()),
+            another.target.rect.contains(click.target.rect.center()),
             "Fixture geometry changed"
         );
+        let rejected = |window: &WindowInfo, action: &Action| -> Result<()> {
+            ensure!(
+                sample.front(&other) == Some(decoy.id),
+                "Second window lost focus"
+            );
+            let err = Native
+                .dispatch(window, action, &lock, ticket)
+                .err()
+                .context("Unexpected dispatch")?;
+            ensure!(
+                err.to_string() == "Stopped, paused or focus changed",
+                "Unexpected rejection: {err}"
+            );
+            Ok(())
+        };
+        rejected(&target, &click).context("Stale-window check failed")?;
         ensure!(
-            Native.dispatch(&target, &click, &lock, ticket).is_err() && lock.live(ticket),
-            "Stale-window check failed"
+            lock.live(ticket),
+            "Ticket expired during stale-window check"
         );
         ensure!(
             sample.front(&other) == Some(decoy.id),
@@ -208,6 +279,7 @@ mod check {
             lock.state() == "paused" && lock.emergencies() == 0,
             "First Escape did not pause"
         );
+        rejected(&decoy, &another).context("Paused dispatch check failed")?;
         let seen = lock.sequence();
         escape(&sample, &other, decoy.id)?;
         lock.wait_change(seen, Duration::from_millis(150));
@@ -215,11 +287,7 @@ mod check {
             lock.state() == "idle" && lock.emergencies() == 1 && !lock.belongs(ticket),
             "Second Escape did not retire ticket"
         );
-        ensure!(
-            sample.front(&other) == Some(decoy.id)
-                && Native.dispatch(&decoy, &another, &lock, ticket).is_err(),
-            "Stopped dispatch check failed"
-        );
+        rejected(&decoy, &another).context("Stopped dispatch check failed")?;
         thread::sleep(Duration::from_millis(650));
         ensure!(
             sample.front(&other) == Some(decoy.id),
