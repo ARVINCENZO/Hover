@@ -48,8 +48,6 @@ function prepare() {
       filter: (file) => file !== join(source, 'src', 'bin'),
     })
   }
-  mkdirSync(join(stage, 'public'))
-  cpSync(resolve('public/app.css'), join(stage, 'public', 'app.css'))
   const config = JSON.parse(readFileSync(join(source, 'tauri.conf.json')))
   delete config.build.beforeBuildCommand
   config.bundle.publisher = config.productName

@@ -2,11 +2,9 @@
 //!
 //! Omarchy is an opt-in choice on Linux. Its palette is read with byte caps and
 //! is only used when every text pair Hover draws meets WCAG 2.1 contrast.
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
-    collections::HashMap,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -156,99 +154,144 @@ struct Recipe {
 }
 
 impl Recipe {
-    fn parse(value: &str, variables: &HashMap<&str, Vec<Recipe>>) -> Vec<Recipe> {
-        let value = value.trim().trim_end_matches("!important").trim();
-        if let Some(name) = value
-            .strip_prefix("var(--theme-")
-            .and_then(|v| v.strip_suffix(')'))
-        {
-            let only = |role, share, foreground| {
-                vec![Recipe {
-                    role,
-                    share,
-                    foreground,
-                }]
-            };
-            return match name {
-                "foreground" => only(2, 0., 1.),
-                "background" => only(2, 0., 0.),
-                _ => ROLES
-                    .iter()
-                    .position(|(r, _)| *r == name)
-                    .map_or_else(Vec::new, |role| only(role, 1., 0.)),
-            };
-        }
-        if let Some(name) = value
-            .strip_prefix("var(--")
-            .and_then(|v| v.strip_suffix(')'))
-        {
-            return variables.get(name).cloned().unwrap_or_default();
-        }
-        let Some((first, rest)) = value
-            .strip_prefix("color-mix(in oklab, var(--theme-")
-            .and_then(|v| v.strip_suffix(')'))
-            .and_then(|v| v.split_once(", "))
-        else {
-            return Vec::new();
-        };
-        let Some((name, share)) = first
-            .split_once(") ")
-            .and_then(|(n, p)| Some((n, p.strip_suffix('%')?.parse::<f64>().ok()? / 100.)))
-        else {
-            return Vec::new();
-        };
-        if name == "foreground" && rest.trim() == "var(--theme-background)" {
-            return vec![Recipe {
-                role: 2,
-                share: 0.,
-                foreground: share,
-            }];
-        }
-        let Some(role) = ROLES.iter().position(|(r, _)| *r == name) else {
-            return Vec::new();
-        };
-        Recipe::parse(rest, variables)
-            .into_iter()
-            .filter(|base| base.share == 0.)
-            .map(|base| Recipe {
-                role,
-                share,
-                foreground: base.foreground,
-            })
-            .collect()
-    }
-
     fn paint(self, roles: &[Lab; 9]) -> Lab {
         let [bg, fg, ..] = *roles;
         roles[self.role].mix(self.share, fg.mix(self.foreground, bg))
     }
 }
 
-/// Every text colour in `public/app.css` built from the theme roles. Read
-/// from the stylesheet so a new text colour is checked without updating Rust.
-fn text_recipes(css: &str) -> Vec<Recipe> {
-    let defined = Regex::new(r"--([\w-]+):\s*([^;}]+)").unwrap();
-    let used = Regex::new(r"(?:^|[^-\w])color:\s*([^;}]+)").unwrap();
-    let mut variables: HashMap<&str, Vec<Recipe>> = HashMap::new();
-    for c in defined.captures_iter(css) {
-        let found = Recipe::parse(&c[2], &variables);
-        variables
-            .entry(c.get(1).unwrap().as_str())
-            .or_default()
-            .extend(found);
-    }
-    let mut found: Vec<Recipe> = used
-        .captures_iter(css)
-        .flat_map(|c| Recipe::parse(&c[1], &variables))
-        .collect();
-    found.sort_by(|a, b| {
-        (a.role, a.share, a.foreground)
-            .partial_cmp(&(b.role, b.share, b.foreground))
-            .unwrap()
-    });
-    found.dedup();
-    found
-}
+/// Every text colour `public/app.css` builds from the theme roles, as
+/// `(role, share, foreground)`. A test keeps it equal to the stylesheet.
+const TEXT_RECIPES: [(usize, f64, f64); 128] = [
+    (2, 0.0, 0.0),
+    (2, 0.0, 0.02),
+    (2, 0.0, 0.06),
+    (2, 0.0, 0.2),
+    (2, 0.0, 0.37),
+    (2, 0.0, 0.45),
+    (2, 0.0, 0.72),
+    (2, 0.0, 0.8),
+    (2, 0.0, 0.95),
+    (2, 0.06, 0.91),
+    (2, 0.07, 0.97),
+    (2, 0.08, 0.78),
+    (2, 0.09, 0.92),
+    (2, 0.1, 0.66),
+    (2, 0.1, 0.95),
+    (2, 0.14, 0.58),
+    (2, 0.14, 0.7),
+    (2, 0.14, 0.94),
+    (2, 0.15, 0.94),
+    (2, 0.15, 0.96),
+    (2, 0.16, 0.77),
+    (2, 0.16, 0.86),
+    (2, 0.16, 0.95),
+    (2, 0.17, 0.75),
+    (2, 0.17, 0.94),
+    (2, 0.18, 0.65),
+    (2, 0.18, 0.97),
+    (2, 0.18, 1.0),
+    (2, 0.19, 0.63),
+    (2, 0.19, 1.0),
+    (2, 0.2, 0.58),
+    (2, 0.2, 0.61),
+    (2, 0.2, 0.62),
+    (2, 0.2, 0.7),
+    (2, 0.2, 0.73),
+    (2, 0.2, 0.85),
+    (2, 0.2, 0.95),
+    (2, 0.2, 0.97),
+    (2, 0.21, 0.88),
+    (2, 0.21, 0.95),
+    (2, 0.22, 0.53),
+    (2, 0.22, 0.63),
+    (2, 0.22, 0.87),
+    (2, 0.22, 0.96),
+    (2, 0.23, 0.93),
+    (2, 0.23, 0.96),
+    (2, 0.24, 0.98),
+    (2, 0.25, 0.64),
+    (2, 0.25, 0.7),
+    (2, 0.25, 0.85),
+    (2, 0.26, 0.72),
+    (2, 0.26, 1.0),
+    (2, 0.27, 0.62),
+    (2, 0.27, 0.76),
+    (2, 0.29, 0.66),
+    (2, 0.29, 0.7),
+    (2, 0.29, 0.8),
+    (2, 0.3, 0.59),
+    (2, 0.3, 0.67),
+    (2, 0.3, 0.8),
+    (2, 0.3, 0.95),
+    (2, 0.32, 0.77),
+    (2, 0.32, 0.82),
+    (2, 0.33, 0.88),
+    (2, 0.34, 0.68),
+    (2, 0.35, 0.94),
+    (2, 0.36, 1.0),
+    (2, 0.37, 0.65),
+    (2, 0.37, 0.88),
+    (2, 0.38, 0.85),
+    (2, 0.38, 0.89),
+    (2, 0.4, 0.75),
+    (2, 0.4, 0.83),
+    (2, 0.4, 1.0),
+    (2, 0.42, 0.65),
+    (2, 0.42, 0.68),
+    (2, 0.46, 0.98),
+    (2, 0.49, 1.0),
+    (2, 0.5, 1.0),
+    (2, 0.51, 1.0),
+    (2, 0.53, 1.0),
+    (2, 0.55, 0.92),
+    (2, 0.56, 1.0),
+    (2, 0.59, 1.0),
+    (2, 0.6, 1.0),
+    (2, 0.64, 1.0),
+    (2, 0.67, 1.0),
+    (2, 0.68, 0.65),
+    (2, 0.68, 0.72),
+    (2, 0.69, 1.0),
+    (2, 0.7, 0.67),
+    (2, 0.7, 0.88),
+    (2, 0.7, 0.9),
+    (2, 0.74, 0.9),
+    (2, 0.75, 0.7),
+    (2, 0.75, 0.8),
+    (2, 0.75, 1.0),
+    (2, 0.78, 0.65),
+    (2, 0.8, 0.85),
+    (2, 0.82, 1.0),
+    (2, 0.85, 0.95),
+    (2, 0.97, 1.0),
+    (2, 1.0, 0.0),
+    (3, 0.14, 0.0),
+    (3, 0.15, 1.0),
+    (3, 0.2, 1.0),
+    (3, 0.65, 1.0),
+    (3, 0.71, 1.0),
+    (3, 0.8, 0.9),
+    (3, 0.82, 0.73),
+    (3, 0.85, 0.95),
+    (3, 0.9, 0.7),
+    (4, 0.14, 0.0),
+    (4, 0.75, 1.0),
+    (4, 0.85, 1.0),
+    (5, 0.19, 0.0),
+    (5, 0.4, 0.21),
+    (5, 0.48, 0.0),
+    (5, 0.8, 0.0),
+    (6, 0.11, 1.0),
+    (6, 0.12, 1.0),
+    (6, 0.18, 1.0),
+    (6, 0.35, 0.04),
+    (7, 0.06, 0.96),
+    (7, 0.58, 1.0),
+    (7, 0.65, 1.0),
+    (8, 0.26, 1.0),
+    (8, 0.28, 0.92),
+];
 
 /// Text on the page background and on a hovered row. A pair the built-in
 /// palettes themselves keep below WCAG text contrast (text on an accent
@@ -256,8 +299,13 @@ fn text_recipes(css: &str) -> Vec<Recipe> {
 /// left to the explicit checks.
 static TEXT_PAIRS: LazyLock<Vec<(Recipe, bool)>> = LazyLock::new(|| {
     let builtin = [LIGHT, DARK].map(|p| p.map(|c| Lab::hex(c).unwrap()));
-    text_recipes(include_str!("../../public/app.css"))
+    TEXT_RECIPES
         .into_iter()
+        .map(|(role, share, foreground)| Recipe {
+            role,
+            share,
+            foreground,
+        })
         .flat_map(|r| [(r, false), (r, true)])
         .filter(|&(r, hovered)| {
             builtin
@@ -493,6 +541,97 @@ pub fn appearance(theme: Theme) -> Value {
 mod tests {
     use super::*;
 
+    use regex::Regex;
+    use std::collections::HashMap;
+
+    impl Recipe {
+        fn parse(value: &str, variables: &HashMap<&str, Vec<Recipe>>) -> Vec<Recipe> {
+            let value = value.trim().trim_end_matches("!important").trim();
+            if let Some(name) = value
+                .strip_prefix("var(--theme-")
+                .and_then(|v| v.strip_suffix(')'))
+            {
+                let only = |role, share, foreground| {
+                    vec![Recipe {
+                        role,
+                        share,
+                        foreground,
+                    }]
+                };
+                return match name {
+                    "foreground" => only(2, 0., 1.),
+                    "background" => only(2, 0., 0.),
+                    _ => ROLES
+                        .iter()
+                        .position(|(r, _)| *r == name)
+                        .map_or_else(Vec::new, |role| only(role, 1., 0.)),
+                };
+            }
+            if let Some(name) = value
+                .strip_prefix("var(--")
+                .and_then(|v| v.strip_suffix(')'))
+            {
+                return variables.get(name).cloned().unwrap_or_default();
+            }
+            let Some((first, rest)) = value
+                .strip_prefix("color-mix(in oklab, var(--theme-")
+                .and_then(|v| v.strip_suffix(')'))
+                .and_then(|v| v.split_once(", "))
+            else {
+                return Vec::new();
+            };
+            let Some((name, share)) = first
+                .split_once(") ")
+                .and_then(|(n, p)| Some((n, p.strip_suffix('%')?.parse::<f64>().ok()? / 100.)))
+            else {
+                return Vec::new();
+            };
+            if name == "foreground" && rest.trim() == "var(--theme-background)" {
+                return vec![Recipe {
+                    role: 2,
+                    share: 0.,
+                    foreground: share,
+                }];
+            }
+            let Some(role) = ROLES.iter().position(|(r, _)| *r == name) else {
+                return Vec::new();
+            };
+            Recipe::parse(rest, variables)
+                .into_iter()
+                .filter(|base| base.share == 0.)
+                .map(|base| Recipe {
+                    role,
+                    share,
+                    foreground: base.foreground,
+                })
+                .collect()
+        }
+    }
+
+    fn text_recipes(css: &str) -> Vec<Recipe> {
+        let defined = Regex::new(r"--([\w-]+):\s*([^;}]+)").unwrap();
+        let used = Regex::new(r"(?:^|[^-\w])color:\s*([^;}]+)").unwrap();
+        let mut variables: HashMap<&str, Vec<Recipe>> = HashMap::new();
+        for c in defined.captures_iter(css) {
+            let found = Recipe::parse(&c[2], &variables);
+            variables
+                .entry(c.get(1).unwrap().as_str())
+                .or_default()
+                .extend(found);
+        }
+        let mut found: Vec<Recipe> = used
+            .captures_iter(css)
+            .flat_map(|c| Recipe::parse(&c[1], &variables))
+            .collect();
+        found.sort_by(|a, b| {
+            (a.role, a.share, a.foreground)
+                .partial_cmp(&(b.role, b.share, b.foreground))
+                .unwrap()
+        });
+        found.dedup();
+        found
+    }
+
     const STARSHIP: &str = r##"mode = "dark"
 
 accent = "#ff9f0a"
@@ -592,21 +731,14 @@ cyan = "#56949f"
             foreground,
         };
         assert_eq!(text_recipes(css), vec![r(2, 0.16, 0.95), r(4, 0.75, 1.)]);
-        let all = text_recipes(include_str!("../../public/app.css"));
-        for want in [
-            r(2, 0.22, 0.53),
-            r(2, 0.18, 0.65),
-            r(2, 0.14, 0.58),
-            r(4, 0.75, 1.),
-            r(3, 0.9, 0.7),
-        ] {
-            assert!(
-                all.iter()
-                    .any(|g| (g.role, g.share, g.foreground)
-                        == (want.role, want.share, want.foreground)),
-                "{want:?}"
-            );
-        }
+        let stylesheet: Vec<(usize, f64, f64)> = text_recipes(include_str!("../../public/app.css"))
+            .into_iter()
+            .map(|g| (g.role, g.share, g.foreground))
+            .collect();
+        assert_eq!(
+            stylesheet, TEXT_RECIPES,
+            "update TEXT_RECIPES to match public/app.css"
+        );
         let checked =
             |want: Recipe, hovered| TEXT_PAIRS.iter().any(|&(g, h)| g == want && h == hovered);
         assert!(checked(r(2, 0.22, 0.53), false) && checked(r(2, 0.27, 0.62), true));
