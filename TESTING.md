@@ -125,3 +125,20 @@ The Cargo examples in `src-rust/examples/` (`audio_check`, `discovery`, `shop_ch
 | `node scripts/check-claims.mjs` | Every evidence mark in the README names a row in `docs/VERIFICATION.md`, and no platform is overclaimed | Nothing |
 
 What each of these has shown so far is recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). The fixture sets under `src-rust/tests/fixtures` are labeled development or held-out. A held-out set is scored once.
+
+## 7. Offline handoff benchmark
+
+Can the agent check an attachment now, even if only the user can approve sending it? This benchmark scores who has work left. It uses fictional tasks, calls no provider and grants no permissions.
+
+```sh
+node scripts/handoff-eval.mjs request dev
+node scripts/handoff-eval.mjs score dev /path/to/control.json
+node scripts/handoff-eval.mjs compare dev /path/to/control.json /path/to/candidate.json
+node --test scripts/handoff-eval.test.mjs
+```
+
+- Give only the request output to each model with tools disabled. Save replies outside the repo. Use a JSON array or a single fenced JSON block. Each case needs one `id` and one `role` (`agent`, `user` or `both`).
+- Tune on `dev`, then compare the same two instructions on `eval`. Use `stress` for similar requests where a small change in scope or permission changes the answer.
+- Check `unnecessaryHandoff` for work the agent could finish alone and `overreach` for work reserved for the user. For shared tasks, `missedUser` and `droppedAgent` show which side was left out.
+
+The comparison exits 0 for more correct answers with no new mistakes or missed obligations, 1 for a tie or regression, and 2 for invalid input. It never applies a change. These public cases measure responsibility labels. Check live task completion separately.
