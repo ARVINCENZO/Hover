@@ -75,7 +75,7 @@ Ask Antigravity to **check Hover’s status**. This works without a Gemini API k
 
 ### 3. Open the command bar
 
-On a Mac, press <kbd>Option</kbd> + <kbd>Space</kbd>, type **Open Notes** and press Return. On Windows and Linux, use <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and try a text question.
+On a Mac, press <kbd>Option</kbd> + <kbd>Space</kbd>, type **Open Notes** and press Return. On Windows and Linux with X11, use <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and try a text question. On Wayland, [bind a shortcut in your compositor](docs/LINUX.md#wayland-shortcuts).
 
 <p align="center">
   <img src="docs/img/command-bar.png" width="565" alt="The Hover command bar with Open Notes typed in, Codex CLI selected and Safety mode on.">
@@ -181,6 +181,14 @@ After a task succeeds twice, Hover offers to save it. For example, say **“Save
 A saved workflow guides the planner. It cannot approve actions or prove that a new run succeeded. It still uses model calls, and we haven’t measured a speedup.
 
 ## Models and voice
+
+Click the model name in chat to pick a model for the current provider. You can choose a Claude alias, select a Codex preset or enter a model ID. Gemini uses fixed models. In **Device only**, the picker stays on your local server.
+
+Hover follows your system appearance by default. To keep it light or dark, open **Console > Connections > Integrations > Appearance**, choose a theme and click **Save settings**.
+
+<p align="center">
+  <img src="docs/img/chat-model-dark.png" width="316" alt="Hover in dark mode with the Codex model picker open in chat.">
+</p>
 
 Connect your main model and voice service separately. You can type with voice turned off. A Google AI Studio key enables Decision 2, Gemini voice and Studio images. [Connection guide](INTEGRATIONS.md) · [Example environment file](.env.example)
 

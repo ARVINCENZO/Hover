@@ -9,6 +9,7 @@ All notable changes to Hover are documented here.
 - The UI audit supports AUDIT_THEME=light or dark and measures Oklab text colours in sRGB.
 
 ### Honest platform status
+- On Linux, `reflexdesk doctor` reports the display session. On Wayland, use compositor bindings for `--toggle` and `--console`. Widget sizing no longer requires global coordinates.
 - Linux now builds and starts, with desktop control reported as unavailable. See `docs/LINUX.md`.
 - `platform::capabilities()` states what each operating system supports. The interface, error text, `reflexdesk doctor` and the README matrix all read it.
 - Windows: capture no longer refuses every maximized or snapped window, hidden, cloaked and click-through windows are no longer treated as occluders, and a title change mid-scan is no longer a "different window". The global shortcut defaults to Ctrl+Alt+Space off macOS. Windows desktop control has still not been run on a real desktop.
