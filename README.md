@@ -56,7 +56,7 @@ For Hover’s own model, open **Console > Connections > Execution**. Hover looks
 
 ![Sign in through Codex or Claude Code, add an API key or run a local model with Ollama or LM Studio.](docs/img/connections-map.svg)
 
-Use **Device only** to keep Hover’s model requests local. Check that your local server also runs offline. For hosted models, your provider’s rates and terms apply. [See the settings and supported providers](INTEGRATIONS.md#pick-a-configuration).
+Use **Device only** to keep Hover’s model requests local. Check that your local server also runs offline. If it requires a key, [test the saved loopback address](INTEGRATIONS.md#connect-a-model-server) in Connections each session. For hosted models, your provider’s rates and terms apply. [See the settings and supported providers](INTEGRATIONS.md#pick-a-configuration).
 
 #### Google sign-in
 
@@ -75,7 +75,7 @@ Ask Antigravity to **check Hover’s status**. This works without a Gemini API k
 
 ### 3. Open the command bar
 
-On a Mac, press <kbd>Option</kbd> + <kbd>Space</kbd>, type **Open Notes** and press Return. On Windows and Linux with X11, use <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and try a text question. On Wayland, [bind a shortcut in your compositor](docs/LINUX.md#wayland-shortcuts).
+On a Mac, press <kbd>Option</kbd> + <kbd>Space</kbd>, type **Open Notes** and press Return. On Windows and Linux with X11, use <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and try a text question. On Wayland, [bind a shortcut in your compositor](docs/LINUX.md#wayland-shortcuts). See the [keyboard menus and optional Omarchy theme](docs/LINUX.md#menus-and-appearance) in the Linux preview.
 
 <p align="center">
   <img src="docs/img/command-bar.png" width="565" alt="The Hover command bar with Open Notes typed in, Codex CLI selected and Safety mode on.">

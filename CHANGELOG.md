@@ -6,7 +6,8 @@ All notable changes to Hover are documented here.
 
 ### Appearance
 - In Connections > Integrations, choose Light, Dark or Match system. Match system follows the OS by default.
-- On Linux with Omarchy installed, you can also choose Omarchy theme. Hover reads the active `colors.toml` (16 KiB cap) and `theme.name` (128 byte cap) only while it is chosen, and follows `omarchy theme set`. If the approval card, buttons, error text or any text colour in the stylesheet would fall below WCAG 2.1 contrast (4.5:1 for text, 3:1 for the focus ring), Hover uses its built-in light or dark palette instead, matched to the theme's background, and says so in Appearance. Of the 24 themes bundled with Omarchy, Hackerman, Last Horizon and Starship pass.
+- Linux users can opt into the Omarchy theme in Appearance. Hover bounds palette and name reads, checks contrast and uses built-in colours for approval windows and low-contrast palettes.
+- The Wayland widget model and voice menus and console model picker support keyboard navigation and open below their controls.
 - The UI audit supports AUDIT_THEME=light, dark, omarchy-dark, omarchy-light or omarchy-low and measures Oklab text colours in sRGB.
 
 ### Honest platform status
@@ -35,6 +36,7 @@ All notable changes to Hover are documented here.
 - Added **Incognito shield** mode (on by default in **Connections > Desktop access**): avoids reading text, controls, URLs, OCR or screenshots from Incognito, InPrivate or Private Browsing windows, including browser toolbar chrome detection for browsers like Safari and Chrome that omit "Incognito" or "Private" from titles. Password managers and password fields remain unconditionally blocked.
 - A text-only model that rejects a screenshot is asked again without it.
 - Switch models from chat for Codex, Claude, OpenAI, Anthropic, local servers and compatible APIs. Device only allows local model changes.
+- **Test key** sends an optional key to the saved loopback model server with redirects disabled. A successful test enables that key for the session. Restarting, reloading keys or changing the address or protocol requires a fresh test.
 - Connect an MCP client offers an Antigravity CLI command.
 
 ### Voice and interface

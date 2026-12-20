@@ -54,6 +54,18 @@ For the default profile, bind the path to your built executable with `--toggle` 
 
 Hover skips global shortcut registration on Wayland and asks the compositor to handle dragging. The widget requests its own size without reading global coordinates. Placement and tiling remain up to your compositor. In a disposable Ubuntu 24.04 arm64 container running Weston, the widget reported ready, requested its welcome size and responded to repeated launches with `--toggle`. The console opened with `--console`. Dragging, physical displays and Hyprland placement still need testing.
 
+## Menus and appearance
+
+On Wayland the widget’s model and voice menus and the console’s execution model menu open below the control. Use the arrow keys to move, type to search, press Enter to choose or Escape to cancel. Other selectors keep their native menus.
+
+![The Wayland model menu opens below the widget control with the current choice marked.](img/wayland-controls.png)
+
+On Linux, open **Connections > Integrations > Appearance**, choose **Omarchy theme** and save. Hover reads the active palette only while this option is selected. It looks under `~/.local/state/omarchy/current/theme` and then `~/.config/omarchy/current/theme`. The theme directory can be a link. The individual files must be regular files.
+
+![The Appearance panel following the Starship palette.](img/omarchy.png)
+
+Hover reads up to 16 KiB of `colors.toml` and a 128-byte name file. If the palette is missing or invalid, Hover matches the system. If a contrast check fails, Hover switches to the built-in light or dark palette. The approval window always uses built-in colours. The screenshots above use browser fixtures. Native compositor placement still needs a desktop test.
+
 ## What a real adapter needs
 
 `src-rust/src/platform/unsupported.rs` is the placeholder. A real adapter implements the `DesktopDriver` trait the way `macos.rs` and `windows.rs` do:
@@ -68,5 +80,7 @@ Hover skips global shortcut registration on Wayland and asks the compositor to h
 | Global shortcut | Works | The GlobalShortcuts portal where the compositor offers it |
 
 The honest order is X11 first. Hover's safety model depends on noticing when you take the mouse back, and Wayland does not let an ordinary application see that. Until there is an answer for that, Wayland desktop control should stay off.
+
+Before enabling input, test the first action after idle and prove the stop listener is active before dispatch. Physical input must interrupt automation even if a synthetic event is delayed or lost. Incomplete accessibility data must block sensitive actions. Verify the target again immediately before pressing a button.
 
 Contributions are welcome. Start from the capability table in `src-rust/src/platform/mod.rs`: turn a capability on only when its adapter and a test exist.
