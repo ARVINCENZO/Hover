@@ -66,6 +66,41 @@ impl Capabilities {
     }
 }
 
+// Session hints only. Never log a socket path or infer permission to control a desktop.
+fn session_hint(present: impl Fn(&str) -> bool) -> &'static str {
+    if present("WAYLAND_DISPLAY") {
+        if present("HYPRLAND_INSTANCE_SIGNATURE") {
+            "hyprland"
+        } else if present("SWAYSOCK") {
+            "sway"
+        } else {
+            "wayland"
+        }
+    } else if present("DISPLAY") {
+        "x11"
+    } else {
+        "none"
+    }
+}
+
+pub(crate) fn linux_session() -> &'static str {
+    session_hint(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+}
+
+#[test]
+fn linux_display_hints_do_not_confuse_xwayland_or_stale_socket_names() {
+    let identify = |keys: &[&str]| session_hint(|key| keys.contains(&key));
+    assert_eq!(identify(&[]), "none");
+    assert_eq!(identify(&["HYPRLAND_INSTANCE_SIGNATURE", "DISPLAY"]), "x11");
+    assert_eq!(identify(&["SWAYSOCK"]), "none");
+    assert_eq!(identify(&["WAYLAND_DISPLAY", "DISPLAY"]), "wayland");
+    assert_eq!(identify(&["WAYLAND_DISPLAY", "SWAYSOCK"]), "sway");
+    assert_eq!(
+        identify(&["WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"]),
+        "hyprland"
+    );
+}
+
 pub fn capabilities() -> Capabilities {
     #[cfg(target_os = "macos")]
     {

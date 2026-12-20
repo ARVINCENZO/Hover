@@ -83,6 +83,12 @@ else {
 if (done.code !== 0 && !done.timeout) faults.push('exit code ' + done.code)
 if (/panicked|WebProcess.*crash|Failed to start desktop/i.test(log)) faults.push('crash text in output')
 if (doctor.profile !== 'isolated') faults.push('doctor did not see the isolated profile')
+if (process.platform === 'linux') {
+  const expected = env.WAYLAND_DISPLAY ? 'wayland' : env.DISPLAY ? 'x11' : 'none'
+  if (doctor.display_session !== expected) faults.push('unexpected Linux session hint')
+  if (doctor.supports.desktop_control || doctor.supports.screen_capture || doctor.supports.takeover_monitor)
+    faults.push('Linux preview reported unverified desktop access')
+}
 const result = {
   ok: faults.length === 0,
   faults,

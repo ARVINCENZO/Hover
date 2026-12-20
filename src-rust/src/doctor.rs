@@ -63,7 +63,7 @@ pub async fn report() -> Value {
     let mut keys_present = keys.status();
     keys_present.insert("openrouter", keys.present("openrouter"));
     keys_present.insert("claude", keys.present("claude"));
-    json!({
+    let mut report = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -80,7 +80,11 @@ pub async fn report() -> Value {
         "key_sources": keys.sources(),
         "command_line_tools": clis,
         "local_servers": {"ollama": ollama, "lm_studio": lm_studio},
-    })
+    });
+    if cfg!(target_os = "linux") {
+        report["display_session"] = json!(platform::linux_session());
+    }
+    report
 }
 
 fn line(label: &str, value: impl std::fmt::Display) {
@@ -109,6 +113,9 @@ pub fn run(args: &[String]) -> i32 {
             report["arch"].as_str().unwrap_or_default()
         ),
     );
+    if let Some(session) = report["display_session"].as_str() {
+        line("Display session", session);
+    }
     line("Profile", report["profile"].as_str().unwrap_or_default());
     println!();
     for (label, key) in [

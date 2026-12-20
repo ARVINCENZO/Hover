@@ -9,6 +9,8 @@
 
 Linux is a preview. The app builds, its tests pass and the interface starts. **Hover cannot read or control other windows on Linux yet.** It says so in the interface and in `reflexdesk doctor`, and requests that need the desktop get a plain message instead of a platform-specific failure.
 
+Run `reflexdesk doctor` to check the display session. The Linux report labels it `hyprland`, `sway`, `wayland`, `x11` or `none` from environment hints. The label does not prove a connection or grant input or capture access. The JSON field is `display_session`.
+
 ## What works today
 
 | Area | Linux | Evidence |
