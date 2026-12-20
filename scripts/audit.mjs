@@ -167,6 +167,11 @@ const fixtures = (opts = 'light') => {
       }
       const { op, data } = args
       calls.push({ op, data })
+      if (op === 'local_key') {
+        if (data.expected !== state.settings_id) throw Error('Obsolete settings')
+        state.keys.local = state.local_key_tested = data.action === 'test'
+        return {}
+      }
       if (op === 'snapshot') return structuredClone(state)
       if (op === 'appearance') return structuredClone(state.appearance)
       if (op === 'auth_status') {
@@ -1274,6 +1279,25 @@ const run = async (engine) => {
         await click('[data-key="google"]')
         await snap('credential')
         await click('#cancel-key')
+        await page.waitForSelector('#credential', { state: 'detached' })
+        await click('[data-key="local"]')
+        assert.equal(await page.inputValue('#credential input'), '')
+        await snap('local-key')
+        await page.fill('#credential input', 'cancel-fixture')
+        await click('#cancel-key')
+        await page.waitForSelector('#credential', { state: 'detached' })
+        assert.equal((await calls('local_key')).length, 0)
+        await click('[data-key="local"]')
+        assert.equal(await page.inputValue('#credential input'), '')
+        await click('#credential button.primary')
+        await page.waitForFunction(() => document.querySelector('#key-local').textContent.includes('Tested this session'))
+        assert.equal((await calls('local_key')).at(-1).data.value, '')
+        await click('[data-key="local"]')
+        assert.equal(await page.inputValue('#credential input'), '')
+        await click('#remove-key')
+        await page.waitForFunction(() => document.querySelector('#key-local').textContent === 'No key')
+        assert.equal((await calls('local_key')).at(-1).data.action, 'forget')
+        checks.push(name + ' local key dialog, cancellation, session test and removal')
         await tab('research')
         await page.fill('#query', 'Collect two samples')
         await page.fill('#columns', 'title, summary')

@@ -11,6 +11,7 @@ use std::time::Duration;
 async fn local_server(url: &str) -> Value {
     let client = reqwest::Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_millis(400))
         .timeout(Duration::from_millis(1200))
         .build();
