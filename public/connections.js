@@ -353,7 +353,8 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     $('#save-hint').textContent = 'Unsaved changes'
   }
   $('#preferences').oninput = (e) => {
-    if (e.target.closest('#client-access')) return
+    // Bridge permissions are session controls. The YOLO opt-in is a saved preference.
+    if (e.target.closest('#client-access') && e.target.id !== 'client_yolo') return
     provider.input(e.target)
     changed()
   }

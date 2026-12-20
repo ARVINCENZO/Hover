@@ -34,6 +34,8 @@ struct Device {
     live: bool,
     /// Models another window taking the front from this read onward.
     replaced_from: Option<usize>,
+    /// Safari's title stays the same when its private toolbar appears.
+    private_toolbar_after_review: bool,
 }
 impl DesktopDriver for Device {
     fn supports(&self) -> reflexdesk::platform::Capabilities {
@@ -76,6 +78,13 @@ impl DesktopDriver for Device {
                 text: format!("Updated {read} seconds ago"),
                 ..Default::default()
             });
+        }
+        if self.private_toolbar_after_review {
+            f.window.app = "Safari".into();
+            if read >= 2 {
+                f.targets[0].role = "AXButton".into();
+                f.targets[0].label = "Private".into();
+            }
         }
         if self.replaced_from.is_some_and(|from| read >= from) {
             f.window.id += 100;
@@ -1472,6 +1481,24 @@ async fn connected_client_needs_fresh_review_before_every_launch() {
     assert_eq!(job.await.unwrap().unwrap()["verified"], true);
     assert_eq!(lab.launches(), 1);
     assert!(lab.rt.respond(&review.nonce, true).is_err());
+}
+
+#[tokio::test]
+async fn approved_launch_stops_if_a_private_toolbar_appears_during_review() {
+    let lab = Scenario::new(
+        Device {
+            private_toolbar_after_review: true,
+            ..Default::default()
+        },
+        vec![launch(), done()],
+        screen(),
+    );
+    let job = lab.start("Bring Notes to the front", Origin::Mcp);
+    let review = lab.review().await;
+    lab.rt.respond(&review.nonce, true).unwrap();
+    let err = job.await.unwrap().unwrap_err().to_string();
+    assert!(err.contains("The source window changed"), "{err}");
+    assert_eq!(lab.launches(), 0);
 }
 
 #[tokio::test]

@@ -74,6 +74,40 @@ async fn inert(lab: &Lab, nonce: &str) {
     assert_eq!(lab.count(), 0);
 }
 #[tokio::test]
+async fn client_status_reports_the_saved_opt_in_only_in_yolo() {
+    use reflexdesk::{
+        connections::Connections,
+        model::{signature, Mode},
+    };
+    let lab = Lab::new(TestWindow::default(), 0, false);
+    let settings = Connections::new(false);
+    for enabled in [false, true, false] {
+        let mut draft = lab.rt.preferences();
+        let expected = signature(&draft);
+        draft.client_yolo = enabled;
+        settings
+            .handle(
+                &lab.rt,
+                "prefs",
+                json!({"draft": draft, "expected": expected}),
+            )
+            .await
+            .unwrap();
+        let _link = bridge::start(lab.rt.clone()).await.unwrap();
+        let mut client = Client::start(&lab);
+        for (id, mode) in [(1, Mode::Drive), (2, Mode::Yolo)] {
+            lab.rt.select_mode(mode, false).unwrap();
+            client.send(call(id, "status", json!({}))).await;
+            assert_eq!(
+                client.reply().await["result"]["structuredContent"]["localReview"],
+                !(enabled && mode == Mode::Yolo)
+            );
+        }
+        client.close().await;
+    }
+}
+
+#[tokio::test]
 async fn stdio_cancel_is_scoped_and_never_replays_a_pending_input() {
     let lab = Lab::new(TestWindow::default(), 0, false);
     let _link = bridge::start(lab.rt.clone()).await.unwrap();

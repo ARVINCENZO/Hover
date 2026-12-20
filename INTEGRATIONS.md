@@ -171,7 +171,7 @@ uv run --no-project --python 3.12 examples/read_status.py ".\Hover.exe"
 | --- | --- | --- |
 | `status` | `{}` | State, mode, current permissions, local review and Device only flags |
 | `stop` | `{}` | Stop acknowledgement and dismissal of any pending review |
-| `run_desktop_task` | `{"goal":"Click Preview"}` | Status message and step count. Connected clients require local review in Safety and YOLO, even for a routine button, unless **Skip routine approvals in YOLO** is on. |
+| `run_desktop_task` | `{"goal":"Click Preview"}` | Status message and step count. Safety mode always requires local review. YOLO mode also asks for each step unless you enable the routine approvals option. |
 | `research_with_firecrawl` | `{"query_or_url":"https://example.com","mode":"extract","columns":"page title, purpose","limit":1}` | Public source rows, page count, mode, `truncated` and `untrusted` flags |
 
 Research can spend Firecrawl credits. Valid client modes are `auto`, `search`, `scrape`, `extract` and `dataset`. The default page limit is three and the maximum is five. The response includes up to 100 rows with a 96,000 byte row budget. Treat every value as untrusted data. Review the selected table in Research for full exports.
@@ -182,11 +182,18 @@ A denied tool or invalid argument returns JSON-RPC error `-32602`. Remove the in
 
 ### Skip routine approvals in YOLO
 
-By default every desktop step from a connected client opens an approval card, in Safety and in YOLO. If you run your own trusted agent and chose YOLO on purpose, you can turn on **Skip routine approvals in YOLO** in **Connections > Integrations** and save. It is off by default and has no effect in Safety mode.
+By default, Hover asks you to approve each desktop step from a connected client. In YOLO mode you can let clients handle routine steps without asking. This saved setting applies to **every client with desktop access**, including future sessions. Leave it off if you only trust some clients. Safety mode always asks.
 
-With it on, in YOLO mode:
+1. Stop the bridge in **Connections > Integrations > Local bridge**.
+2. Turn on **Skip routine approvals in YOLO** and click **Save settings**.
+3. Start the bridge and reconnect your clients. To restore approvals for every step, follow the same steps with the switch off.
 
-- A routine step from a client, such as opening an ordinary app or pressing a routine button, runs without a card.
+<p align="center">
+  <img src="docs/img/client-approvals.png" width="760" alt="Local bridge settings with Desktop requests on and Skip routine approvals in YOLO off.">
+</p>
+
+With the switch on in YOLO mode, a request to open Calculator can run immediately. Opening Terminal still needs your approval.
+
 - A client still gets a card for a sensitive app, for money, access, data or an external change, for a step the model flags as external or destructive, for an incomplete scan, and for any destination or control that Safety mode would review for you.
 - Private windows, protected targets, invalid proposals and untrusted instructions are still blocked.
 - A client still cannot approve an action, change the mode or change this setting.

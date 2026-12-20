@@ -217,7 +217,7 @@ How quickly a Fish Live 3 agent lets you interrupt depends on that agent's own s
 
 ## MCP bridge and Browser Guard
 
-Connect Claude Code, Codex, VS Code or the Antigravity CLI to Hover’s [local MCP bridge](INTEGRATIONS.md#connect-an-mcp-client). Clients can check status, stop work and request desktop actions. You approve those actions one at a time. Web research for clients starts off.
+Connect Claude Code, Codex, VS Code or the Antigravity CLI to Hover’s [local MCP bridge](INTEGRATIONS.md#connect-an-mcp-client). Clients can check status, stop work and request desktop actions. By default, you approve each desktop action. In YOLO mode, you can [allow routine steps for all connected desktop clients](INTEGRATIONS.md#skip-routine-approvals-in-yolo). Web research for clients starts off.
 
 The optional [Browser Guard](browser-guard/) extension checks hidden page text in Chromium for instructions aimed at an assistant. It can tell Hover to stop.
 

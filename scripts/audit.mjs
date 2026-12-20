@@ -24,6 +24,7 @@ const fixtures = () => {
     prefs: {
       vessel: 'codex',
       local_only: false,
+      client_yolo: false,
       codex_profile: '',
       claude_profile: '',
       claude_use_token: false,
@@ -967,6 +968,24 @@ const run = async (engine) => {
         checks.push(name + ' voice choices, independent planning, mute, duration, onboarding, small windows')
         assert.equal(await page.isChecked('#client-desktop'), true)
         assert.equal(await page.isChecked('#client-research'), false)
+        assert.equal(await page.isChecked('#client_yolo'), false)
+        await click('label:has(#client_yolo)')
+        assert.equal(await page.isVisible('#discard-settings'), true)
+        await page.evaluate(() => lab.fire('settings', lab.state))
+        assert.equal(await page.isChecked('#client_yolo'), true)
+        assert.equal(await page.evaluate(() => lab.state.prefs.client_yolo), false)
+        await action('discard')
+        assert.equal(await page.isChecked('#client_yolo'), false)
+        for (const enabled of [true, false]) {
+          await click('label:has(#client_yolo)')
+          await click('.save-bar .primary')
+          await page.waitForFunction((v) => lab.state.prefs.client_yolo === v, enabled)
+          await page.waitForSelector('#discard-settings', { state: 'hidden' })
+          assert.equal(await page.isChecked('#client_yolo'), enabled)
+        }
+        await page.locator('#client-access').screenshot({
+          path: join(out, name + '-client-approvals.png'), animations: 'disabled',
+        })
         await click('label:has(#client-desktop)')
         await click('label:has(#client-research)')
         assert.equal(await page.isVisible('#discard-settings'), false)
@@ -982,6 +1001,7 @@ const run = async (engine) => {
         await action('link')
         await page.waitForSelector('#pair')
         assert.equal(await page.isDisabled('#client-desktop'), true)
+        assert.equal(await page.isDisabled('#client_yolo'), true)
         assert.deepEqual((await calls('bridge')).at(-1).data.access, { desktop: false, research: true })
         await snap('bridge-access')
         await action('config')
@@ -1005,6 +1025,7 @@ const run = async (engine) => {
         await action('link')
         await page.waitForSelector('#pair', { state: 'hidden' })
         assert.equal(await page.inputValue('#pair'), '')
+        assert.equal(await page.isDisabled('#client_yolo'), false)
         await click('[data-panel=planner]')
         const saveCount = (await calls('prefs')).length
         await page.selectOption('#planner', 'anthropic')

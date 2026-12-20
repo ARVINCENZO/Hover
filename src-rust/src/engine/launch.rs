@@ -235,7 +235,7 @@ impl Run<'_> {
             };
             ensure!(
                 same && !latest.restricted
-                    && !guard::private_window(&latest.window)
+                    && !guard::private_frame(&latest)
                     && guard::injection_region(&latest).is_none(),
                 "The source window changed. No destination opened."
             );
