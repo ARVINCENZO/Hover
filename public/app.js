@@ -26,8 +26,8 @@ import { Conversation } from './audio.js'
 import { voiceLine, reviseSpeech, finishSpeech } from './voice-receipts.js'
 import { consoleUI } from './console.js'
 import { renderMarkdown } from './markdown.js'
-import { codexModelLabel, codexModelPicker } from './chat-controls.js'
 import { applyTheme, startTheme } from './theme.js'
+import { hasModelChoice, modelLabel, modelPicker } from './chat-controls.js'
 
 const surfaces = { widget, overlay, confirm, console: consoleView }
 const rawSurface =
@@ -517,8 +517,9 @@ async function chooseMode(mode, setup = false) {
 async function chooseModel(field, choice) {
   if (preferenceChange || (floating ? voice?.open : connected) || state.state !== 'idle')
     throw new Error('Finish the current task or call before changing the model.')
-  if (choice === (field === 'vessel' ? executionChoice(state.prefs) : state.prefs[field]) &&
-      (field !== 'codex_model' || state.prefs.codex_preset === 'standard')) return
+  const now = field === 'vessel' ? executionChoice(state.prefs)
+    : field === 'model' ? state.prefs[state.prefs.vessel + '_model'] : state.prefs[field]
+  if (choice === now && (field !== 'model' || executionChoice(state.prefs) === state.prefs.vessel)) return
   preferenceChange = send('select_model', { field, choice, expected: state.settings_id }).then(refresh)
   renderStatus()
   try {
@@ -532,11 +533,22 @@ async function chooseModel(field, choice) {
     }
   }
 }
-function showCodexPicker() {
-  if (state.prefs.vessel !== 'codex' || state.prefs.local_only || preferenceChange ||
+const canPickModel = (p) => hasModelChoice(p) && (!p.local_only || p.vessel === 'local')
+function showModelPicker() {
+  if (!canPickModel(state.prefs) || preferenceChange ||
       state.state !== 'idle' || (floating ? voice.open : connected)) return
   if (floating) setWidgetView('expanded')
-  codexModelPicker($('#dialog'), state.prefs, () => send('list_models'), chooseModel)
+  const expected = state.settings_id
+  const unchanged = () => {
+    if (expected !== state.settings_id) throw Error('Settings changed. Reopen the model picker.')
+  }
+  modelPicker($('#dialog'), state.prefs, () => {
+    unchanged()
+    return send('list_models')
+  }, (field, choice) => {
+    unchanged()
+    return chooseModel(field, choice)
+  })
 }
 const modeHints = {
   dry_run: 'I’ll show you where I’d click.',
@@ -635,12 +647,12 @@ function renderStatus() {
   $('#chat-picker').disabled = chatBusy || !!live || (chats?.chats.length || 0) < 2
   $('.clear-chat').disabled = chatBusy || !!live || !(activeChat?.filled || (floating && feedItems.length))
   const chatModel = $('.chat-model')
-  chatModel.hidden = state.prefs.vessel !== 'codex' || (floating && widgetView !== 'expanded')
-  chatModel.disabled = chatBusy || !!live || state.prefs.local_only
+  chatModel.hidden = !hasModelChoice(state.prefs) || (floating && widgetView !== 'expanded')
+  chatModel.disabled = chatBusy || !!live || !canPickModel(state.prefs)
   if (!chatModel.hidden) {
-    const label = codexModelLabel(state.prefs)
+    const label = modelLabel(state.prefs)
     chatModel.querySelector('span').textContent = label
-    chatModel.title = `Change Codex model · ${label}`
+    chatModel.title = `Change model · ${label}`
     chatModel.setAttribute('aria-label', chatModel.title)
   }
   $('.resume').hidden = status !== 'paused'
@@ -1587,12 +1599,12 @@ async function init() {
     if (action === 'controls' || action === 'task-controls')
       return widgetView === 'controls' ? compose() : showControls()
     if (action === 'model-controls') {
-      if (state.prefs.vessel === 'codex') return showCodexPicker()
+      if (widgetView === 'controls') return compose()
       setWidgetView('controls')
       $('#widget-planner').focus()
       return
     }
-    if (action === 'codex-model') return showCodexPicker()
+    if (action === 'pick-model') return showModelPicker()
     if (action === 'history') return widgetView === 'expanded' ? compose() : setWidgetView('expanded')
     if (action === 'desktop-access') {
       setWidgetView(widgetView === 'setup' ? 'compose' : 'setup')

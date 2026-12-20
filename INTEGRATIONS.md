@@ -36,6 +36,8 @@ Use a trusted server for local models. A loopback connection only controls where
 
 Open **Connections > Execution**. Use the CLI default if you already have a subscription. Use **+** to create a separately named profile for another account. ChatGPT and Claude maintain their own sign-ins. Use the provider's own CLI to manage or revoke a session.
 
+Use the model button next to a chat to switch models for the selected provider. Pick a Claude alias, a Codex preset, a model from the provider’s list or a custom model ID. Gemini 4 Neon and Carbon each have a fixed model. With **Device only** enabled, you can switch models on the selected local server.
+
 Test the draft and save. A failed connection test leaves the saved model unchanged. A stale draft must be refreshed if another window saves first. Finish an active run or voice session before switching. Switching models does not move API keys, switch the speech provider or delete local memory.
 
 If a direct API key returns HTTP 401, check that service's credential and account access. A working Claude subscription and an Anthropic API key are separate credentials. The same distinction applies to ChatGPT and the OpenAI API.
