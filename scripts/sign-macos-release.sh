@@ -2,6 +2,7 @@
 # Runs only on the disposable Mac release runner. Never edit a local keychain.
 set -euo pipefail
 umask 077
+trap 'echo "Mac signing failed on line $LINENO" >&2' ERR
 [[ ${GITHUB_ACTIONS:-} = true && ${GITHUB_REF:-} = refs/heads/main && ${GITHUB_REPOSITORY:-} = promptadvisers/hover ]]
 : "${MAC_P12_BASE64:?}" "${MAC_P12_PASSWORD:?}" "${APPLE_TEAM_ID:?}" "${ASC_KEY_BASE64:?}" "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}"
 [[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ ]]
@@ -21,6 +22,9 @@ codesign --verify --strict --deep "$app"
 xcrun lipo "$app/Contents/MacOS/reflexdesk" -verify_arch x86_64 arm64
 kc="$tmp/release.keychain-db"
 cleanup() {
+  if [[ -n ${keychains[0]:-} ]]; then
+    security list-keychains -d user -s "${keychains[@]}" || true
+  fi
   security delete-keychain "$kc" >/dev/null 2>&1 || true
   rm -rf -- "$tmp"
 }
@@ -28,7 +32,18 @@ trap cleanup EXIT
 printf '%s' "$MAC_P12_BASE64" | base64 -D > "$tmp/developer.p12"
 printf '%s' "$ASC_KEY_BASE64" | base64 -D > "$tmp/notary.p8"
 pass=$(openssl rand -hex 32)
+# codesign also looks up the private key through the user search list.
+# Read the existing paths as quoted by security, without evaluating them.
+keychains=()
+while IFS= read -r entry; do
+  [[ -n "$entry" ]] && keychains+=("$entry")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//')
 security create-keychain -p "$pass" "$kc"
+if [[ -n ${keychains[0]:-} ]]; then
+  security list-keychains -d user -s "$kc" "${keychains[@]}"
+else
+  security list-keychains -d user -s "$kc"
+fi
 security unlock-keychain -p "$pass" "$kc"
 security set-keychain-settings -lut 7200 "$kc"
 security import "$tmp/developer.p12" -f pkcs12 -k "$kc" -P "$MAC_P12_PASSWORD" -T /usr/bin/codesign
@@ -40,7 +55,7 @@ codesign --force --sign "$identity" --keychain "$kc" --timestamp --options runti
 codesign --verify --strict --deep "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
 notarize() {
-  xcrun notarytool submit "$1" --key "$tmp/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait --timeout 45m --output-format json > "$tmp/result.json"
+  xcrun notarytool submit "$1" --key "$tmp/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait --timeout 45m --no-progress --output-format json > "$tmp/result.json"
   plutil -extract id raw "$tmp/result.json"
   [[ $(plutil -extract status raw "$tmp/result.json") = Accepted ]]
 }
