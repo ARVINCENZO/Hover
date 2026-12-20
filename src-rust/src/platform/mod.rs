@@ -18,6 +18,8 @@ pub use windows::Native;
 mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::open_browser;
+#[cfg(all(target_os = "linux", feature = "desktop"))]
+pub(crate) use linux::widget::{cancel_anchor, plan_anchor};
 #[cfg(target_os = "linux")]
 pub use linux::Native;
 #[cfg(not(any(windows, target_os = "macos")))]

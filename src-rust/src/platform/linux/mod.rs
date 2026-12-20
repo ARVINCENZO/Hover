@@ -7,6 +7,8 @@ mod atspi;
 mod capture;
 mod hyprland;
 mod wayland;
+#[cfg(any(test, feature = "desktop"))]
+pub(crate) mod widget;
 
 use super::*;
 use crate::guard::{private_frame, private_window};
@@ -1612,6 +1614,7 @@ mod tests {
                 name: "1".into(),
             },
             special_workspace: hyprland::Workspace::default(),
+            ..Default::default()
         };
         let target_float = Client {
             address: "0x1001".into(),

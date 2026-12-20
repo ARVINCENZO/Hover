@@ -76,6 +76,8 @@ fn move_widget(app: &AppHandle, x: f64, y: f64, done: bool) -> Result<()> {
     );
     if wayland() {
         if !done {
+            #[cfg(target_os = "linux")]
+            crate::platform::cancel_anchor();
             w.start_dragging()?;
         }
         return Ok(());
@@ -312,12 +314,18 @@ fn resize_widget(
     // On Wayland the compositor owns placement. Do not require global
     // coordinates to transition from the small bar to a larger view.
     if wayland() {
+        #[cfg(target_os = "linux")]
+        let reposition = crate::platform::plan_anchor([width, height], anchor);
         let size = LogicalSize::new(width, height);
         w.set_min_size(None::<LogicalSize<f64>>)?;
         w.set_max_size(None::<LogicalSize<f64>>)?;
         w.set_min_size(Some(size))?;
         w.set_max_size(Some(size))?;
         w.set_size(size)?;
+        #[cfg(target_os = "linux")]
+        if let Some(reposition) = reposition {
+            tauri::async_runtime::spawn_blocking(reposition);
+        }
         return Ok(());
     }
     #[cfg(target_os = "macos")]

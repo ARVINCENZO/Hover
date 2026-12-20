@@ -58,6 +58,8 @@ pub(super) struct Monitor {
     pub scale: f64,
     pub transform: u8,
     pub disabled: bool,
+    pub focused: bool,
+    pub reserved: [f64; 4],
     pub active_workspace: Workspace,
     pub special_workspace: Workspace,
 }
@@ -419,6 +421,12 @@ impl Hyprland {
     }
     pub fn focus(&self, id: u64) -> Result<()> {
         self.command(&dispatch_text(self.lua(), Dispatch::Focus(id)))
+    }
+    #[cfg(feature = "desktop")]
+    pub fn move_widget(&self, id: u64, pid: u32, x: i32, y: i32) -> Result<()> {
+        // Only numeric arguments enter Lua. Check ownership again inside the
+        // compositor, with no fallback to an unguarded delayed dispatcher.
+        self.command(&format!(r#"eval local w=hl.get_window("address:0x{id:x}") if w and w.pid=={pid} and w.title=="Hover widget" and w.floating and w.mapped and not w.hidden then hl.dispatch(hl.dsp.window.move({{x={x},y={y},relative=false,window="address:0x{id:x}"}})) end"#))
     }
     pub fn move_cursor(&self, x: f64, y: f64) -> Result<()> {
         self.command(&dispatch_text(
