@@ -20,6 +20,9 @@ All notable changes to Hover are documented here.
 - The clarity rubric's "several plausible matches" level now escalates. Only Decision 2's scores can waive review of a link or search entry.
 - `decision_bench`, `decision_eval`, `routing_eval`, `provider_check` and `native_check` examples reproduce the measurements in `docs/DECISION-2.md`.
 
+### Connected clients
+- Added an opt-in **Skip routine approvals in YOLO** switch (off by default, **Connections > Integrations**). With it on, a routine step from a connected client runs in YOLO mode without an approval card. Clients never receive the local YOLO bypass: sensitive apps, money, access, data and external changes are still reviewed, and private windows, protected targets and untrusted instructions are still blocked. `status` reports `localReview: false` while it applies and `reflexdesk doctor` shows the setting.
+
 ### First run and providers
 - `HOVER_DATA_DIR` runs an isolated profile with its own data, instance lock and no access to saved keys. `reflexdesk doctor` reports what Hover can see (including OS `Input monitoring` permission grant status, `openrouter`/`claude` keys, and `Incognito shield`).
 - First-run defaults come from what is installed and configured: explicit `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` keys are selected automatically before falling back to CLIs or local models. The bar says "Set up a model" until one is ready.

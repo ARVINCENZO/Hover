@@ -183,10 +183,14 @@ impl Tool {
         match self {
             Self::Status => {
                 let p = rt.preferences();
+                let mode = *rt.mode.lock().unwrap();
+                // False only while the saved opt-in lets routine client steps
+                // run in YOLO mode. Sensitive steps are still reviewed.
+                let review = !(p.client_yolo && mode == crate::model::Mode::Yolo);
                 Ok(
-                    json!({"state":rt.lock.state(),"mode":*rt.mode.lock().unwrap(),"desktop":access.desktop && p.screen,
+                    json!({"state":rt.lock.state(),"mode":mode,"desktop":access.desktop && p.screen,
                           "research":access.research && !p.local_only && rt.secrets().present("firecrawl"),
-                          "localReview":true,"deviceOnly":p.local_only}),
+                          "localReview":review,"deviceOnly":p.local_only}),
                 )
             }
             Self::Stop => {

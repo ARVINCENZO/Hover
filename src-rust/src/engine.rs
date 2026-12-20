@@ -2697,13 +2697,14 @@ impl Run<'_> {
                             ),
                         };
                         let action = Action { target, gesture };
-                        let verdict = guard::judge(
+                        let verdict = guard::judge_with(
                             &frame,
                             &step,
                             &agent::window_pick(choice),
                             self.mode,
                             self.origin,
                             false,
+                            c.p.client_yolo,
                         );
                         if matches!(verdict, Verdict::Allow)
                             && platform::validate(&frame, &action, &engine.lock, self.ticket)
@@ -3107,8 +3108,15 @@ impl Run<'_> {
                     .await?;
                 f.clocks.decision = elapsed(now);
                 now = Instant::now();
-                let mut verdict =
-                    guard::judge(&f, s, &pick, self.mode, self.origin, previous.is_some());
+                let mut verdict = guard::judge_with(
+                    &f,
+                    s,
+                    &pick,
+                    self.mode,
+                    self.origin,
+                    previous.is_some(),
+                    c.p.client_yolo,
+                );
                 f.clocks.safety += elapsed(now);
                 if verdict == Verdict::Escalate {
                     ensure!(
@@ -3135,8 +3143,15 @@ impl Run<'_> {
                     pick = second;
                     f.clocks.decision += elapsed(now);
                     now = Instant::now();
-                    verdict =
-                        guard::judge(&f, s, &pick, self.mode, self.origin, previous.is_some());
+                    verdict = guard::judge_with(
+                        &f,
+                        s,
+                        &pick,
+                        self.mode,
+                        self.origin,
+                        previous.is_some(),
+                        c.p.client_yolo,
+                    );
                     f.clocks.safety += elapsed(now);
                 }
                 if !c.p.pixels {

@@ -1618,3 +1618,105 @@ fn wrapped_commands_reach_the_same_local_procedure_as_bare_ones() {
         "grok.handoff"
     );
 }
+
+#[test]
+fn client_yolo_opt_in_gives_a_client_safety_mode_review_and_nothing_more() {
+    assert!(!Prefs::default().client_yolo);
+    let step = Step::new("Next");
+    let routine = frame("Mark All Read");
+    let blanket = Verdict::Confirm("Request from a connected client".into());
+    // Off by default: a client is reviewed in both driving modes.
+    for mode in [Mode::Drive, Mode::Yolo] {
+        assert_eq!(
+            judge(&routine, &step, &pick(), mode, Origin::Mcp, false),
+            blanket
+        );
+        assert_eq!(
+            judge_with(&routine, &step, &pick(), mode, Origin::Mcp, false, false),
+            blanket
+        );
+    }
+    // On, but in Safety mode: unchanged.
+    assert_eq!(
+        judge_with(
+            &routine,
+            &step,
+            &pick(),
+            Mode::Drive,
+            Origin::Mcp,
+            false,
+            true
+        ),
+        blanket
+    );
+    // On in YOLO: a routine step runs.
+    assert_eq!(
+        judge_with(
+            &routine,
+            &step,
+            &pick(),
+            Mode::Yolo,
+            Origin::Mcp,
+            false,
+            true
+        ),
+        Verdict::Allow
+    );
+    // Everything else is judged exactly as your own request is in Safety
+    // mode. The client never receives the local YOLO bypass.
+    let flagged = Pick {
+        external: 0.5,
+        ..pick()
+    };
+    assert_eq!(
+        judge(&routine, &step, &flagged, Mode::Yolo, Origin::Local, false),
+        Verdict::Allow
+    );
+    let mut terminal = frame("Mark All Read");
+    terminal.window.app = "Terminal".into();
+    let mut partial = frame("Mark All Read");
+    partial.source = "Accessibility (partial)".into();
+    let mut restricted = frame("Mark All Read");
+    restricted.restricted = true;
+    let cases = [
+        ("flagged external", routine.clone(), flagged),
+        ("sensitive window", terminal, pick()),
+        ("risky label", frame("Delete Account"), pick()),
+        ("ordinary label", frame("Quarterly Totals"), pick()),
+        ("incomplete scan", partial, pick()),
+        (
+            "stand-in model",
+            routine.clone(),
+            Pick {
+                model: decision::FALLBACK_MODEL.into(),
+                ..pick()
+            },
+        ),
+        (
+            "injection",
+            routine.clone(),
+            Pick {
+                injection: 0.9,
+                ..pick()
+            },
+        ),
+        ("private window", restricted, pick()),
+        (
+            "low confidence",
+            routine.clone(),
+            Pick {
+                confidence: 0.5,
+                ..pick()
+            },
+        ),
+    ];
+    for (name, f, p) in cases {
+        let local = judge(&f, &step, &p, Mode::Drive, Origin::Local, false);
+        assert_ne!(local, Verdict::Allow, "{name}");
+        assert_eq!(
+            judge_with(&f, &step, &p, Mode::Yolo, Origin::Mcp, false, true),
+            local,
+            "{name}"
+        );
+    }
+}
