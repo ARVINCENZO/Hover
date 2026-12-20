@@ -14,7 +14,10 @@ pub const UNAVAILABLE: &str =
 pub struct Native;
 
 pub(crate) fn opener(target: &str) -> Result<()> {
-    let status = std::process::Command::new("xdg-open")
+    let mut command = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "linux")]
+    super::desktop_environment(&mut command);
+    let status = command
         .arg(target)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

@@ -817,7 +817,7 @@ impl Permissions {
     pub fn control_issue_on(&self, supports: &crate::platform::Capabilities) -> &'static str {
         if !supports.desktop_control {
             return if supports.platform == "linux" {
-                "Desktop control on Linux needs a Hyprland session. Chat, research, Studio, memory and voice still work."
+                "For the Hyprland preview, launch Hover with HOVER_HYPRLAND_CONTROL=1. Run reflexdesk doctor to check support."
             } else {
                 "Desktop control is not available on this operating system yet. Chat, research, Studio, memory and voice still work."
             };

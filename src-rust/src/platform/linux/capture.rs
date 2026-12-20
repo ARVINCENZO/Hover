@@ -16,6 +16,8 @@ pub(super) struct Picture {
     pub height: u32,
 }
 
+const MAX_IMAGE: usize = 128 * 1024 * 1024;
+
 /// Decodes the binary PPM (`P6`, 8-bit) that `grim -t ppm` writes.
 pub(super) fn ppm(data: &[u8]) -> Result<Picture> {
     let mut fields = Vec::with_capacity(4);
@@ -42,7 +44,11 @@ pub(super) fn ppm(data: &[u8]) -> Result<Picture> {
     let height: u32 = fields[2].parse()?;
     ensure!(fields[3] == "255", "Unexpected image depth");
     let body = &data[(at + 1).min(data.len())..];
-    let size = width as usize * height as usize * 3;
+    let size = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(3))
+        .filter(|n| *n <= MAX_IMAGE)
+        .context("Image too large")?;
     ensure!(
         width > 0 && height > 0 && body.len() >= size,
         "Truncated image"
@@ -65,7 +71,9 @@ pub(super) fn grab(area: Rect) -> Result<Picture> {
         area.w.round() as i64,
         area.h.round() as i64
     );
-    let mut child = Command::new("grim")
+    let mut command = Command::new("grim");
+    super::super::desktop_environment(&mut command);
+    let mut child = command
         .args(["-t", "ppm", "-g", &geometry, "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -73,9 +81,9 @@ pub(super) fn grab(area: Rect) -> Result<Picture> {
         .spawn()
         .context("Screen capture on Linux needs grim. Install it from your distribution.")?;
     let mut out = Vec::new();
-    let mut stdout = child.stdout.take().context("No capture output")?;
+    let stdout = child.stdout.take().context("No capture output")?;
     let reader = std::thread::spawn(move || {
-        let _ = stdout.read_to_end(&mut out);
+        let _ = stdout.take((MAX_IMAGE + 1) as u64).read_to_end(&mut out);
         out
     });
     let start = Instant::now();
@@ -92,6 +100,7 @@ pub(super) fn grab(area: Rect) -> Result<Picture> {
     };
     let out = reader.join().unwrap_or_default();
     ensure!(status.success(), "The compositor refused screen capture");
+    ensure!(out.len() <= MAX_IMAGE, "Image too large");
     ppm(&out)
 }
 
@@ -127,6 +136,7 @@ mod tests {
         assert!(ppm(b"P6\n2 1\n255\n\x01\x02").is_err());
         assert!(ppm(b"P3\n1 1\n255\n0 0 0").is_err());
         assert!(ppm(b"P6\n1 1\n65535\n\0\0\0\0\0\0").is_err());
+        assert!(ppm(b"P6\n4294967295 4294967295\n255\n").is_err());
         assert!(ppm(b"").is_err());
     }
 }

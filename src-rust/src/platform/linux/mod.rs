@@ -55,18 +55,25 @@ pub(crate) fn host() -> &'static Host {
     &HOST
 }
 
+// Native integration is a preview. Never start a global listener just
+// because a pre-existing Hover installation is launched on Hyprland.
+fn opted_in() -> bool {
+    std::env::var("HOVER_HYPRLAND_CONTROL").as_deref() == Ok("1")
+}
+
 impl Host {
     pub fn stop_monitor(&self) -> bool {
         self.hyprland.as_ref().is_some_and(Hyprland::lua)
     }
     pub fn desktop_control(&self) -> bool {
-        self.hyprland.is_some()
+        opted_in()
+            && self.hyprland.is_some()
             && self.protocols.virtual_pointer
             && self.protocols.virtual_keyboard
             && self.stop_monitor()
     }
     pub fn screen_capture(&self) -> bool {
-        self.hyprland.is_some() && self.protocols.screencopy && self.grim
+        self.desktop_control() && self.protocols.screencopy && self.grim
     }
     /// The first thing to fix, for setup and `doctor`.
     pub fn issue(&self) -> Option<&'static str> {
@@ -81,6 +88,11 @@ impl Host {
                     "Desktop control on Linux needs Hyprland. This compositor is not supported yet."
                 }
             });
+        }
+        if !opted_in() {
+            return Some(
+                "To try the Hyprland preview, launch Hover with HOVER_HYPRLAND_CONTROL=1.",
+            );
         }
         if !self.protocols.virtual_pointer || !self.protocols.virtual_keyboard {
             return Some("This Hyprland build does not accept virtual input. Update Hyprland.");
@@ -101,7 +113,8 @@ impl Host {
             "protocols": self.protocols,
             "grim": self.grim,
             "accessibility_enabled": atspi::enabled().ok(),
-            "escape_stop": self.stop_monitor(),
+            "escape_stop": self.desktop_control(),
+            "preview_enabled": opted_in(),
             "issue": self.issue(),
         })
     }
@@ -124,10 +137,9 @@ const SYNTHETIC_WINDOW: Duration = Duration::from_millis(1500);
 
 /// Hover's own key presses that the compositor has not reported yet, each
 /// identified by the timestamp Hover stamped on it. A key event matches only
-/// its exact stamp, so a synthetic press that is delayed or lost can never
-/// absorb a physical key, and anything unmatched is a takeover.
+/// its exact stamp, with the same Escape state. Anything unmatched is a takeover.
 struct TakeoverTracker {
-    pending: Mutex<Vec<(u32, Instant)>>,
+    pending: Mutex<Vec<(u32, bool, Instant)>>,
     in_flight_idle: AtomicUsize,
 }
 
@@ -138,18 +150,18 @@ impl TakeoverTracker {
             in_flight_idle: AtomicUsize::new(0),
         }
     }
-    fn pending(&self) -> std::sync::MutexGuard<'_, Vec<(u32, Instant)>> {
+    fn pending(&self) -> std::sync::MutexGuard<'_, Vec<(u32, bool, Instant)>> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn reset(&self) {
         self.pending().clear();
         self.in_flight_idle.store(0, Ordering::SeqCst);
     }
-    fn expect_synthetic_key(&self, stamp: u32, now: Instant) {
-        self.pending().push((stamp, now));
+    fn expect_synthetic_key(&self, stamp: u32, escape: bool, now: Instant) {
+        self.pending().push((stamp, escape, now));
     }
     fn cancel_synthetic_key(&self, stamp: u32) {
-        self.pending().retain(|(s, _)| *s != stamp);
+        self.pending().retain(|(s, _, _)| *s != stamp);
     }
     fn idle_guard(&self) -> IdleGuard<'_> {
         self.in_flight_idle.fetch_add(1, Ordering::SeqCst);
@@ -159,7 +171,9 @@ impl TakeoverTracker {
     fn on_key_signal(&self, is_escape: bool, stamp: Option<u32>, lock: &Interlock) -> bool {
         if let Some(stamp) = stamp {
             let mut pending = self.pending();
-            if let Some(i) = pending.iter().position(|(s, _)| *s == stamp) {
+            if let Some(i) = pending.iter().position(|(s, esc, sent)| {
+                *s == stamp && *esc == is_escape && sent.elapsed() < SYNTHETIC_WINDOW
+            }) {
                 pending.swap_remove(i);
                 return false;
             }
@@ -172,7 +186,7 @@ impl TakeoverTracker {
     fn expire(&self, now: Instant, lock: &Interlock) -> bool {
         let mut pending = self.pending();
         let before = pending.len();
-        pending.retain(|(_, sent)| now.saturating_duration_since(*sent) < SYNTHETIC_WINDOW);
+        pending.retain(|(_, _, sent)| now.saturating_duration_since(*sent) < SYNTHETIC_WINDOW);
         let lost = pending.len() < before;
         drop(pending);
         if lost {
@@ -330,9 +344,9 @@ impl StopListener {
 
 static TRACKER: TakeoverTracker = TakeoverTracker::new();
 static LISTENER: StopListener = StopListener::new();
-/// The newest subscription nonce the event stream has delivered.
+/// The most recent subscription nonce the event stream has delivered.
 static ACKED: AtomicU64 = AtomicU64::new(0);
-static NONCE: AtomicU64 = AtomicU64::new(0);
+
 /// A listener thread exists, starting, running or shutting down.
 static LISTENING: AtomicBool = AtomicBool::new(false);
 /// Where Hover last put the pointer, so a poll can tell it from the user's.
@@ -354,7 +368,7 @@ fn takeover(esc: bool) {
 fn acknowledged(acked: &AtomicU64, nonce: u64, timeout: Duration) -> bool {
     let end = Instant::now() + timeout;
     loop {
-        if acked.load(Ordering::Acquire) >= nonce {
+        if acked.load(Ordering::Acquire) == nonce {
             return true;
         }
         if Instant::now() >= end {
@@ -366,7 +380,7 @@ fn acknowledged(acked: &AtomicU64, nonce: u64, timeout: Duration) -> bool {
 /// Installs the key subscription and waits for it to announce itself on the
 /// event socket, proving both ends are live.
 fn arm_keys(h: &Hyprland) -> Result<bool> {
-    let nonce = NONCE.fetch_add(1, Ordering::SeqCst) + 1;
+    let nonce = (uuid::Uuid::new_v4().as_u128() as u64).max(1);
     if !h.watch_keys(nonce)? {
         return Ok(false);
     }
@@ -422,14 +436,14 @@ fn active_is(w: &WindowInfo) -> bool {
     hypr()
         .ok()
         .and_then(|h| h.active().ok().flatten())
-        .is_some_and(|c| c.id() == w.id && c.pid.max(0) as u32 == w.pid)
+        .is_some_and(|c| c.info() == *w && w.pid != 0 && w.id != 0)
 }
 
 fn clear(target: &Client, area: Rect, h: &Hyprland) -> Result<()> {
     let (clients, monitors) = snapshot(h)?;
     let target = clients
         .iter()
-        .find(|c| c.address == target.address)
+        .find(|c| c.info() == target.info() && c.rect() == area)
         .context("Target unavailable")?;
     ensure!(target.shown(&monitors), "Target unavailable");
     ensure!(
@@ -441,6 +455,7 @@ fn clear(target: &Client, area: Rect, h: &Hyprland) -> Result<()> {
 
 fn spawn_detached(mut command: Command) -> Result<()> {
     use std::os::unix::process::CommandExt;
+    super::desktop_environment(&mut command);
     let mut child = command
         .env_remove("NO_AT_BRIDGE")
         .env("ACCESSIBILITY_ENABLED", "1")
@@ -534,6 +549,13 @@ fn desktop_entry(app: &str) -> Option<String> {
             else {
                 continue;
             };
+            if id.starts_with('-')
+                || !path
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
+            {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -630,9 +652,10 @@ fn with_input<T>(body: impl FnOnce(&mut wayland::Input) -> Result<T>) -> Result<
     let input = slot.as_mut().context("Input unavailable")?;
     let result = body(input);
     let restored = input.restore();
-    if (result.is_err() || restored.is_err()) && input.sync().is_err() {
+    if restored.is_err() || (result.is_err() && input.sync().is_err()) {
         *slot = None;
     }
+    restored?;
     result
 }
 
@@ -646,7 +669,7 @@ fn listen(h: &'static Hyprland) -> Result<()> {
             let Ok(line) = line else { break };
             match hyprland::signal(&line) {
                 Signal::Armed(nonce) => {
-                    ACKED.fetch_max(nonce, Ordering::AcqRel);
+                    ACKED.store(nonce, Ordering::Release);
                 }
                 Signal::Escape(stamp) => {
                     if let Some(lock) = LOCK.get() {
@@ -706,7 +729,12 @@ fn listen(h: &'static Hyprland) -> Result<()> {
                 }
             }
             tick = tick.wrapping_add(1);
-            let Ok(now) = h.cursor() else { continue };
+            let Ok(now) = h.cursor() else {
+                if busy() {
+                    takeover(false);
+                }
+                continue;
+            };
             // Hover records every pointer move before making it, so this needs
             // no quiet period and still sees the mouse while Hover types.
             if last.is_some_and(|l| !near(l, now)) {
@@ -785,6 +813,10 @@ impl Native {
     fn frame_of(&self, front: &Client, pixels: bool) -> Result<Frame> {
         let win = front.info();
         ensure!(
+            win.pid > 0 && win.id > 0 && win.bounds.valid(),
+            "Invalid window"
+        );
+        ensure!(
             !private_window(&win),
             "Incognito or private window excluded"
         );
@@ -797,18 +829,17 @@ impl Native {
         let fields = apply_scan(&mut f, accessibility().map(|a| a.scan(&win)));
         f.clocks.ax_scan = elapsed(started);
         ensure!(!private_frame(&f), "Incognito or private window excluded");
-        let weak = needs_ocr(&f);
-        if may_capture(&f) && (pixels || weak) && HOST.screen_capture() {
+        if may_capture(&f) && pixels && HOST.screen_capture() {
             let start = Instant::now();
-            match clear(front, win.bounds, hypr()?).and_then(|_| capture::grab(win.bounds)) {
+            let h = hypr()?;
+            match clear(front, win.bounds, h)
+                .and_then(|_| capture::grab(win.bounds))
+                .and_then(|picture| {
+                    clear(front, win.bounds, h)?;
+                    Ok(picture)
+                }) {
                 Ok(picture) => {
-                    let encoded = capture::jpeg(&picture)?;
-                    if weak {
-                        f.observe_visual(&encoded);
-                    }
-                    if pixels {
-                        f.jpeg = encoded;
-                    }
+                    f.jpeg = capture::jpeg(&picture)?;
                 }
                 Err(e) if f.targets.is_empty() => return Err(e),
                 Err(_) => f.source.push_str(" (pixels withheld)"),
@@ -936,13 +967,11 @@ impl DesktopDriver for Native {
         bail!("Hyprland's stop-key listener did not start")
     }
     fn observe(&self, pixels: bool) -> Result<Frame> {
+        ensure!(HOST.desktop_control(), "Hyprland control preview is off");
         let (front, _, _) = foreground()?;
         let mut f = self.frame_of(&front, pixels)?;
         let (again, _, _) = foreground()?;
-        ensure!(
-            same_window(&again.info(), &f.window),
-            "Window changed during scan"
-        );
+        ensure!(again.info() == f.window, "Window changed during scan");
         grid(&mut f);
         annotate(&mut f);
         f.index()?;
@@ -950,7 +979,7 @@ impl DesktopDriver for Native {
     }
     fn focus(&self, w: &WindowInfo) -> Result<()> {
         let (front, _, _) = foreground()?;
-        ensure!(same_window(&front.info(), w), "Window changed");
+        ensure!(front.info() == *w, "Window changed");
         if !active_is(w) {
             hypr()?.focus(w.id)?;
             thread::sleep(Duration::from_millis(30));
@@ -998,6 +1027,8 @@ impl DesktopDriver for Native {
         spawn_detached(command)
     }
     fn dispatch(&self, w: &WindowInfo, a: &Action, l: &Interlock, t: u64) -> Result<()> {
+        let h = hypr()?;
+        ready_for_input(&LISTENER, l, t, now_ms, || arm_keys(h))?;
         match &a.gesture {
             Gesture::OpenUrl { url } => {
                 ensure!(l.live(t), "Input stopped");
@@ -1009,11 +1040,9 @@ impl DesktopDriver for Native {
             }
             _ => {}
         }
-        let h = hypr()?;
-        ready_for_input(&LISTENER, l, t, now_ms, || arm_keys(h))?;
         let check = || -> Result<()> {
             ensure!(
-                l.live(t) && LISTENER.live(now_ms()) && active_is(w),
+                active_is(w) && l.live(t) && LISTENER.live(now_ms()),
                 "Stopped, paused or focus changed"
             );
             Ok(())
@@ -1027,7 +1056,7 @@ impl DesktopDriver for Native {
             let (clients, monitors) = snapshot(h)?;
             let target = clients
                 .iter()
-                .find(|c| c.id() == w.id && c.pid.max(0) as u32 == w.pid)
+                .find(|c| c.info() == *w && w.pid != 0 && w.id != 0)
                 .context("Target unavailable")?;
             let spot = Rect {
                 x: x - 1.,
@@ -1052,7 +1081,8 @@ impl DesktopDriver for Native {
             let verify = |r: Rect| -> Result<()> {
                 check()?;
                 hit(r)?;
-                self.still(x, y)
+                self.still(x, y)?;
+                check()
             };
             let click = |input: &mut wayland::Input| -> Result<()> {
                 check()?;
@@ -1069,7 +1099,7 @@ impl DesktopDriver for Native {
                 check()?;
                 let _idle = TRACKER.idle_guard();
                 let stamp = input.next_stamp();
-                TRACKER.expect_synthetic_key(stamp, Instant::now());
+                TRACKER.expect_synthetic_key(stamp, sym == "Escape", Instant::now());
                 let result = input.stroke(sym, mods, stamp);
                 if result.is_err() {
                     TRACKER.cancel_synthetic_key(stamp);
@@ -1104,6 +1134,10 @@ impl DesktopDriver for Native {
                         );
                         Ok(())
                     };
+                    ensure!(
+                        !text.chars().any(char::is_control),
+                        "Type plain text without control keys"
+                    );
                     click(input)?;
                     thread::sleep(Duration::from_millis(45));
                     check()?;
@@ -1114,9 +1148,7 @@ impl DesktopDriver for Native {
                         .collect::<Result<Vec<_>>>()?;
                     for (i, sym) in syms.iter().enumerate() {
                         check()?;
-                        if i > 0 && i % 16 == 0 {
-                            validate()?;
-                        }
+                        validate()?;
                         if !input.has(sym) {
                             input.prepare(&syms[i..])?;
                         }
@@ -1279,7 +1311,7 @@ mod tests {
         let ticket = lock.begin().unwrap();
 
         // Hover's own keystroke comes back with the stamp Hover gave it.
-        tracker.expect_synthetic_key(100, now);
+        tracker.expect_synthetic_key(100, false, now);
         assert!(
             !tracker.on_key_signal(false, Some(100), &lock),
             "Hover's own synthetic keystroke paused the task"
@@ -1288,7 +1320,7 @@ mod tests {
 
         // A physical key pressed while Hover types carries its own timestamp
         // and pauses the task, before or after Hover's key arrives.
-        tracker.expect_synthetic_key(101, now);
+        tracker.expect_synthetic_key(101, false, now);
         assert!(
             tracker.on_key_signal(false, Some(5_000), &lock),
             "physical key during typing was swallowed"
@@ -1300,7 +1332,7 @@ mod tests {
         // A physical double Escape during synthetic typing stops.
         let ticket = lock.begin().unwrap();
         let before = lock.emergencies();
-        tracker.expect_synthetic_key(102, now);
+        tracker.expect_synthetic_key(102, false, now);
         assert!(tracker.on_key_signal(true, Some(7_000), &lock));
         assert!(tracker.on_key_signal(true, Some(7_120), &lock));
         assert_eq!(lock.emergencies(), before + 1);
@@ -1309,7 +1341,7 @@ mod tests {
         // Hover's own Escape does not stop the task.
         let ticket = lock.begin().unwrap();
         tracker.cancel_synthetic_key(102);
-        tracker.expect_synthetic_key(103, now);
+        tracker.expect_synthetic_key(103, true, now);
         assert!(!tracker.on_key_signal(true, Some(103), &lock));
         assert!(lock.live(ticket), "Hover's own Escape stopped the task");
         // A key whose stamp could not be read is never Hover's.
@@ -1319,6 +1351,15 @@ mod tests {
     }
 
     #[test]
+    fn matching_a_timestamp_cannot_hide_a_different_escape_state() {
+        let lock = Interlock::default();
+        let tracker = TakeoverTracker::new();
+        let t = lock.begin().unwrap();
+        tracker.expect_synthetic_key(77, false, Instant::now());
+        assert!(tracker.on_key_signal(true, Some(77), &lock));
+        assert!(!lock.live(t));
+    }
+    #[test]
     fn dropped_synthetic_key_never_absorbs_a_physical_takeover() {
         let lock = Interlock::default();
         let tracker = TakeoverTracker::new();
@@ -1327,7 +1368,7 @@ mod tests {
 
         // Hover sends a key and the compositor drops it. The next key event
         // is the user's, and it must pause the task, not pay off the lost key.
-        tracker.expect_synthetic_key(200, start);
+        tracker.expect_synthetic_key(200, false, start);
         assert!(
             tracker.on_key_signal(false, Some(9_999), &lock),
             "a lost synthetic key absorbed a physical key"
@@ -1340,7 +1381,7 @@ mod tests {
         // physical Escape of a double Escape.
         let ticket = lock.begin().unwrap();
         let before = lock.emergencies();
-        tracker.expect_synthetic_key(201, start);
+        tracker.expect_synthetic_key(201, true, start);
         assert!(tracker.on_key_signal(true, Some(20_000), &lock));
         assert!(tracker.on_key_signal(true, Some(20_100), &lock));
         assert_eq!(lock.emergencies(), before + 1);
@@ -1355,7 +1396,7 @@ mod tests {
 
         // A key that never arrives at all expires and pauses the task,
         // because the listener may be missing keys.
-        tracker.expect_synthetic_key(202, start);
+        tracker.expect_synthetic_key(202, false, start);
         assert!(!tracker.expire(start + Duration::from_millis(100), &lock));
         assert!(lock.live(ticket));
         assert!(tracker.expire(start + SYNTHETIC_WINDOW, &lock));
@@ -1483,6 +1524,7 @@ mod tests {
         // A subscription the event stream never confirms does not count.
         let acked = AtomicU64::new(4);
         assert!(acknowledged(&acked, 4, Duration::ZERO));
+        assert!(!acknowledged(&acked, 3, Duration::ZERO));
         assert!(!acknowledged(&acked, 5, Duration::from_millis(10)));
     }
 

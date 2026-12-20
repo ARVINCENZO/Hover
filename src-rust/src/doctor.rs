@@ -162,9 +162,9 @@ pub fn run(args: &[String]) -> i32 {
         line(
             "Double Escape stop",
             if desktop["escape_stop"] == true {
-                "yes"
+                "supported, checked again before input"
             } else {
-                "no: any key pauses"
+                "unavailable"
             },
         );
         if let Some(issue) = desktop["issue"].as_str() {

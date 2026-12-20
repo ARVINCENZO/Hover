@@ -2,7 +2,7 @@
 //! Linux only. Run it inside a nested or spare Hyprland session so the
 //! pointer and focus it moves are not the ones you are using:
 //!
-//!   HOVER_DATA_DIR=/tmp/hover-linux cargo run --example linux_check -- scripts/linux-fixture-window.py
+//!   HOVER_HYPRLAND_CONTROL=1 HOVER_DATA_DIR=/tmp/hover-linux cargo run --example linux_check -- scripts/linux-fixture-window.py
 //!
 //! It reads the fixture's controls, clicks, double-clicks, types Unicode text
 //! and submits it, sends a shortcut, scrolls, and then proves the safety
@@ -325,6 +325,12 @@ fn check() -> anyhow::Result<()> {
         .and_then(|c| c["address"].as_str())
         .context("fixture not listed")?
         .to_owned();
+    ensure!(
+        address
+            .strip_prefix("0x")
+            .is_some_and(|v| u64::from_str_radix(v, 16).is_ok_and(|n| n != 0)),
+        "invalid fixture address"
+    );
     hyprctl(&[
         "eval",
         &format!("hl.dispatch(hl.dsp.focus({{window=\"address:{address}\"}}))"),

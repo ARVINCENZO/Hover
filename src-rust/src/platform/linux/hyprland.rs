@@ -341,7 +341,16 @@ pub(super) fn signal(line: &str) -> Signal {
 
 impl Hyprland {
     pub fn detect() -> Option<Self> {
-        let signature = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
+        if super::super::linux_session() != "hyprland" {
+            return None;
+        }
+        let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
+        if !signature
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return None;
+        }
         let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
         let dir = PathBuf::from(runtime).join("hypr").join(signature);
         dir.join(".socket.sock").exists().then_some(Self {
@@ -356,7 +365,9 @@ impl Hyprland {
         stream.set_write_timeout(Some(Duration::from_millis(500)))?;
         stream.write_all(body.as_bytes())?;
         let mut reply = String::new();
-        stream.read_to_string(&mut reply)?;
+        const LIMIT: u64 = 8 * 1024 * 1024;
+        stream.take(LIMIT + 1).read_to_string(&mut reply)?;
+        ensure!(reply.len() as u64 <= LIMIT, "Compositor reply too large");
         Ok(reply)
     }
     fn query<T: DeserializeOwned>(&self, what: &str) -> Result<T> {
@@ -366,11 +377,7 @@ impl Hyprland {
     }
     fn command(&self, body: &str) -> Result<()> {
         let reply = self.request(body)?;
-        ensure!(
-            reply.trim() == "ok",
-            "Hyprland refused the request: {}",
-            reply.trim()
-        );
+        ensure!(reply.trim() == "ok", "Hyprland refused the request");
         Ok(())
     }
     pub fn lua(&self) -> bool {

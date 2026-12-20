@@ -31,6 +31,55 @@ pub(crate) fn region() -> String {
     String::new()
 }
 
+/// Keep model credentials and proxy secrets out of Linux desktop children.
+#[cfg(target_os = "linux")]
+fn desktop_environment(cmd: &mut std::process::Command) {
+    cmd.env_clear();
+    for name in [
+        "HOME",
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TMPDIR",
+        "DISPLAY",
+        "XAUTHORITY",
+        "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR",
+        "XDG_SESSION_TYPE",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_DATA_DIRS",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "GTK_THEME",
+        "GDK_BACKEND",
+        "AT_SPI_BUS_ADDRESS",
+        "XDG_SESSION_DESKTOP",
+        "DESKTOP_SESSION",
+    ] {
+        if let Some(v) = std::env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn desktop_helpers_do_not_inherit_secrets() {
+    let mut cmd = std::process::Command::new("grim");
+    cmd.env("LOCAL_API_KEY", "fixture")
+        .env("HTTPS_PROXY", "fixture");
+    desktop_environment(&mut cmd);
+    assert!(!cmd
+        .get_envs()
+        .any(|(name, _)| name == "LOCAL_API_KEY" || name == "HTTPS_PROXY"));
+}
+
 /// Session details behind the Linux capability flags, for `doctor`.
 pub fn host_report() -> serde_json::Value {
     #[cfg(target_os = "linux")]

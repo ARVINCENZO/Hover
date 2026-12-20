@@ -3,7 +3,7 @@
 //! its own window, so every rectangle is moved by the window's position from
 //! the compositor.
 use crate::model::{short, Rect, Span, Target, WindowInfo};
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -294,8 +294,9 @@ fn node_of((bus, path): (String, OwnedObjectPath)) -> Option<Node> {
 
 impl Tree for Atspi {
     fn states(&self, node: &Node) -> Result<States> {
-        self.call::<_, Vec<u32>>(node, ACCESSIBLE, "GetState", &())
-            .map(|w| States::from_words(&w))
+        let words = self.call::<_, Vec<u32>>(node, ACCESSIBLE, "GetState", &())?;
+        ensure!(words.len() == 2, "Incomplete accessibility states");
+        Ok(States::from_words(&words))
     }
     fn role(&self, node: &Node) -> Result<u32> {
         self.call(node, ACCESSIBLE, "GetRole", &())
@@ -353,7 +354,7 @@ fn listed<T: Tree>(tree: &T, node: &Node) -> (Vec<Node>, bool) {
     let whole = entries.iter().all(Option::is_some)
         && tree
             .child_count(node)
-            .is_ok_and(|n| usize::try_from(n).is_ok_and(|n| n <= entries.len()));
+            .is_ok_and(|n| usize::try_from(n).is_ok_and(|n| n == entries.len()));
     (entries.into_iter().flatten().collect(), whole)
 }
 
@@ -644,8 +645,9 @@ impl Atspi {
             .app(win.pid)
             .context("This application does not publish its controls")?;
         let mut frames = Vec::new();
-        for n in self.children(&app)? {
-            let n = n.context("An application window is not readable")?;
+        let (windows, complete) = listed(self, &app);
+        ensure!(complete, "Incomplete application window list");
+        for n in windows {
             let role = self.role(&n)?;
             let states = self.states(&n)?;
             if matches!(role, role::FRAME | role::WINDOW | role::DIALOG)
@@ -668,7 +670,7 @@ impl Atspi {
     /// The shown controls and text of the window, in layout coordinates.
     pub fn scan(&self, win: &WindowInfo) -> Result<Scan> {
         let frame = self.frame(win)?;
-        let extents = self.extents(&frame)?.unwrap_or_default();
+        let extents = self.extents(&frame)?.context("Missing window extents")?;
         Ok(walk(self, &frame, win, offset(win.bounds, extents)))
     }
     /// The field is focused, still editable, and not a password box.
@@ -1085,6 +1087,8 @@ mod tests {
         // A child list shorter than the node's own count.
         let scan = walk_with(&|t| t.0.get_mut("/panel").unwrap().count = Some(9));
         assert!(scan.partial, "a truncated child list looked complete");
+        let scan = walk_with(&|t| t.0.get_mut("/panel").unwrap().count = Some(1));
+        assert!(scan.partial, "an inconsistent child count looked complete");
         // A subtree that is not shown is a complete answer.
         let scan = walk_with(&|t| t.0.get_mut("/panel").unwrap().states = vec![]);
         assert!(!scan.partial);

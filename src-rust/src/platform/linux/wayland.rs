@@ -22,7 +22,7 @@ use wayland_client::{
         wl_keyboard::{self, KeymapFormat, WlKeyboard},
         wl_pointer::{Axis, AxisSource, ButtonState},
         wl_registry,
-        wl_seat::WlSeat,
+        wl_seat::{self, WlSeat},
     },
     Connection, Dispatch, EventQueue, Proxy, QueueHandle,
 };
@@ -65,6 +65,7 @@ pub(super) fn protocols(globals: &[(String, u32)]) -> Protocols {
 struct State {
     resumed: Option<Box<dyn FnMut() + Send>>,
     keymap: Option<String>,
+    has_keyboard: bool,
 }
 
 impl Dispatch<WlKeyboard, ()> for State {
@@ -124,7 +125,23 @@ impl Dispatch<ExtIdleNotificationV1, ()> for State {
         }
     }
 }
-delegate_noop!(State: ignore WlSeat);
+impl Dispatch<WlSeat, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: wayland_client::WEnum::Value(caps),
+        } = event
+        {
+            state.has_keyboard = caps.contains(wl_seat::Capability::Keyboard);
+        }
+    }
+}
 delegate_noop!(State: ZwlrVirtualPointerManagerV1);
 delegate_noop!(State: ZwlrVirtualPointerV1);
 delegate_noop!(State: ZwpVirtualKeyboardManagerV1);
@@ -419,7 +436,10 @@ impl Input {
             .bind(&qh, 1..=1, ())
             .context("This compositor does not accept a virtual keyboard")?;
         let mut state = State::default();
-        {
+        // A headless seat may never have had a keyboard. Asking for one
+        // in that state is a fatal protocol error.
+        queue.roundtrip(&mut state)?;
+        if state.has_keyboard {
             let keys = seat.get_keyboard(&qh, ());
             queue.roundtrip(&mut state)?;
             if keys.version() >= 3 {
