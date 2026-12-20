@@ -84,6 +84,24 @@ if (done.code !== 0 && !done.timeout) faults.push('exit code ' + done.code)
 if (/panicked|WebProcess.*crash|Failed to start desktop/i.test(log)) faults.push('crash text in output')
 if (doctor.profile !== 'isolated') faults.push('doctor did not see the isolated profile')
 if (process.platform === 'linux') {
+  // Synthetic session hints only. Never forward a compositor socket.
+  for (const [name, session] of [['HYPRLAND_INSTANCE_SIGNATURE', 'hyprland'], ['SWAYSOCK', 'sway']]) {
+    const marker = 'private-session-fixture'
+    const probe = spawnSync(path, ['doctor', '--json'], {
+      env: { ...env, WAYLAND_DISPLAY: 'fixture-display', [name]: marker },
+      encoding: 'utf8',
+      timeout: 30000,
+    })
+    try {
+      const { display_session, supports } = JSON.parse(probe.stdout)
+      if (probe.status !== 0 || display_session !== session || probe.stdout.includes(marker) || probe.stderr.includes(marker))
+        faults.push(session + ' session hint failed or exposed its value')
+      for (const key of ['desktop_control', 'screen_capture', 'takeover_monitor', 'global_shortcut'])
+        if (supports[key] !== false) faults.push(session + ' should disable ' + key)
+    } catch {
+      faults.push(session + ' doctor probe failed')
+    }
+  }
   const expected = env.WAYLAND_DISPLAY ? 'wayland' : env.DISPLAY ? 'x11' : 'none'
   if (doctor.display_session !== expected) faults.push('unexpected Linux session hint')
   if (doctor.supports.desktop_control || doctor.supports.screen_capture || doctor.supports.takeover_monitor)
