@@ -89,7 +89,7 @@ python3 scripts/test-macos-signing.py
 
 ## 4b. Windows desktop fixture
 
-Use an idle, unlocked Windows desktop with Windows PowerShell 5.1 and WinForms. This opt-in test moves the pointer, switches focus between two disposable forms and sends two synthetic Escape taps. It needs no model or credentials.
+Use an isolated, unlocked Windows test desktop with Windows PowerShell 5.1 and WinForms. Run as a regular user and close other apps first because synthetic input goes to the active desktop. This opt-in test moves the pointer, switches focus between two disposable forms and sends two synthetic Escape taps. It needs no model or credentials.
 
 ```powershell
 cargo run --locked --manifest-path src-rust/Cargo.toml --no-default-features --example windows_check -- --run
