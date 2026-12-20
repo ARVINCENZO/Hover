@@ -748,9 +748,11 @@ fn window_theme(app: &AppHandle, appearance: &Value) {
     let Some(win) = app.get_webview_window("console") else {
         return;
     };
+    let omarchy = &appearance["omarchy"];
     let forced = match appearance["theme"].as_str() {
         Some("light") => Some(false),
         Some("dark") => Some(true),
+        Some("omarchy") if omarchy.is_object() => Some(omarchy["dark"] == true),
         _ => None,
     };
     let _ = win.set_theme(forced.map(|dark| {
@@ -761,7 +763,11 @@ fn window_theme(app: &AppHandle, appearance: &Value) {
         }
     }));
     let dark = forced.unwrap_or_else(|| win.theme().is_ok_and(|t| t == tauri::Theme::Dark));
-    let paint = if dark { [15, 22, 34] } else { [249, 251, 254] };
+    let paint = omarchy["colors"]["background"]
+        .as_str()
+        .filter(|_| appearance["theme"] == "omarchy")
+        .and_then(crate::theme::rgb)
+        .unwrap_or(if dark { [15, 22, 34] } else { [249, 251, 254] });
     let _ = win.set_background_color(Some(tauri::webview::Color(
         paint[0], paint[1], paint[2], 255,
     )));
@@ -1910,6 +1916,7 @@ fn startup(app: &AppHandle) -> Result<()> {
         #[cfg(target_os = "macos")]
         let mut was_widget_active = true;
         let mut permissions = device.permissions();
+        let mut palette = crate::theme::omarchy_stamp(rt.preferences().theme);
         loop {
             let epoch = rt.lock.emergencies();
             if epoch != stopped {
@@ -1954,8 +1961,10 @@ fn startup(app: &AppHandle) -> Result<()> {
                     let _ = device.monitor(rt.lock.clone());
                     next = device.permissions();
                 }
-                if next != permissions {
+                let stamp = crate::theme::omarchy_stamp(rt.preferences().theme);
+                if next != permissions || stamp != palette {
                     permissions = next;
+                    palette = stamp;
                     display_event(&handle, "settings", rt.snapshot());
                 }
             }

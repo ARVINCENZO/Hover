@@ -1,25 +1,42 @@
+const roles = ['background', 'foreground', 'accent', 'red', 'green', 'yellow', 'orange', 'magenta', 'cyan']
+const hex = /^#[0-9a-f]{6}$/
 let system
-let current = 'system'
+let current = { theme: 'system' }
 
-export function resolveTheme(theme, systemDark = false) {
-  if (theme === 'light' || theme === 'dark') return theme
-  return systemDark ? 'dark' : 'light'
+// Hover checks Omarchy contrast before sending colours. Without a complete set
+// the built-in palette for the theme's light or dark mode applies.
+export function resolveTheme({ theme, omarchy } = {}, systemDark = false) {
+  if (theme === 'omarchy' && omarchy) {
+    const mode = omarchy.dark ? 'dark' : 'light'
+    const colors = omarchy.colors
+    if (colors && roles.every((r) => hex.test(colors[r])))
+      return { mode, colors: Object.fromEntries(roles.map((r) => [r, colors[r]])) }
+    return { mode, colors: {} }
+  }
+  if (theme === 'light' || theme === 'dark') return { mode: theme, colors: {} }
+  return { mode: systemDark ? 'dark' : 'light', colors: {} }
 }
 
 function paint() {
   const root = document.documentElement
-  const next = resolveTheme(current, system.matches)
-  if (root.dataset.theme === next) return
+  const { mode, colors } = resolveTheme(current, system.matches)
+  const painted = roles.map((r) => colors[r] || '').join()
+  if (root.dataset.theme === mode && root.dataset.palette === painted) return
   // Change text and backgrounds together, even on controls with hover transitions.
   root.classList.add('changing-theme')
-  root.dataset.theme = next
+  root.dataset.theme = mode
+  root.dataset.palette = painted
+  for (const role of roles) {
+    if (colors[role]) root.style.setProperty('--theme-' + role, colors[role])
+    else root.style.removeProperty('--theme-' + role)
+  }
   void root.offsetWidth
   root.classList.remove('changing-theme')
 }
 
 export function applyTheme(appearance) {
   if (!appearance?.theme) return
-  current = appearance.theme
+  current = appearance
   paint()
 }
 

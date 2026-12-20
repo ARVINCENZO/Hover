@@ -6,7 +6,8 @@ All notable changes to Hover are documented here.
 
 ### Appearance
 - In Connections > Integrations, choose Light, Dark or Match system. Match system follows the OS by default.
-- The UI audit supports AUDIT_THEME=light or dark and measures Oklab text colours in sRGB.
+- On Linux with Omarchy installed, you can also choose Omarchy theme. Hover reads the active `colors.toml` (16 KiB cap) and `theme.name` (128 byte cap) only while it is chosen, and follows `omarchy theme set`. If the approval card, buttons, error text or any text colour in the stylesheet would fall below WCAG 2.1 contrast (4.5:1 for text, 3:1 for the focus ring), Hover uses its built-in light or dark palette instead, matched to the theme's background, and says so in Appearance. Of the 24 themes bundled with Omarchy, Hackerman, Last Horizon and Starship pass.
+- The UI audit supports AUDIT_THEME=light, dark, omarchy-dark, omarchy-light or omarchy-low and measures Oklab text colours in sRGB.
 
 ### Honest platform status
 - On Linux, `reflexdesk doctor` reports the display session. On Wayland, use compositor bindings for `--toggle` and `--console`. Widget sizing no longer requires global coordinates.

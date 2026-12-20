@@ -16,7 +16,46 @@ const faults = [],
   checks = []
 const only = process.env.ENGINE
 const local = 'http://127.0.0.1:17773/'
-const fixtures = (theme = 'light') => {
+const fixtures = (look = 'light') => {
+  // Omarchy palettes as Hover sends them after its contrast check.
+  const palettes = {
+    'omarchy-dark': {
+      name: 'Starship',
+      dark: true,
+      low_contrast: null,
+      colors: {
+        background: '#1c1c1e',
+        foreground: '#f5f5f7',
+        accent: '#ff9f0a',
+        red: '#ff5f4a',
+        green: '#ff9f0a',
+        yellow: '#ffc27a',
+        orange: '#ff6a3d',
+        magenta: '#ff8fa3',
+        cyan: '#a6dcef',
+      },
+    },
+    'omarchy-light': {
+      name: 'Paper',
+      dark: false,
+      low_contrast: null,
+      colors: {
+        background: '#ffffff',
+        foreground: '#111111',
+        accent: '#1d4ed8',
+        red: '#b91c1c',
+        green: '#15803d',
+        yellow: '#a16207',
+        orange: '#c2410c',
+        magenta: '#a21caf',
+        cyan: '#0e7490',
+      },
+    },
+    'omarchy-low': { name: 'Flexoki Light', dark: false, low_contrast: 'interface text', colors: null },
+  }
+  const omarchy = palettes[look] || palettes['omarchy-dark']
+  const theme = palettes[look] ? 'omarchy' : look
+  const appearance = (theme) => ({ theme, omarchy: theme === 'omarchy' ? omarchy : null, omarchy_available: true })
   const surface = new URLSearchParams(location.search).get('surface')
   const callbacks = [],
     listeners = []
@@ -68,9 +107,7 @@ const fixtures = (theme = 'light') => {
     state: 'idle',
     shortcut: 'Alt+Space',
     cost: [0, 0, 0],
-    appearance: {
-      theme,
-    },
+    appearance: appearance(theme),
   }
   const step = {
     at: '2026-12-01T19:02:01Z',
@@ -272,7 +309,7 @@ const fixtures = (theme = 'light') => {
       if (op === 'prefs') {
         if (data.expected !== state.settings_id) throw Error('Obsolete settings')
         state.prefs = data.draft
-        state.appearance = { theme: state.prefs.theme }
+        state.appearance = appearance(state.prefs.theme)
         state.settings_id = String(calls.length)
         fire('settings', state)
       }
@@ -922,13 +959,42 @@ const run = async (engine) => {
           }
           if (p === 'integrations') {
             const initial = await page.inputValue('#theme')
-            for (const choice of [initial === 'light' ? 'dark' : 'light', initial]) {
+            for (const choice of [initial === 'light' ? 'dark' : 'light', ...(initial === 'omarchy' ? [] : [initial])]) {
               await page.selectOption('#theme', choice)
               await click('.save-bar .primary')
               await page.waitForFunction((theme) =>
                 lab.state.prefs.theme === theme && document.documentElement.dataset.theme === theme, choice)
               await page.waitForSelector('#discard-settings', { state: 'hidden' })
             }
+            for (const choice of initial === 'omarchy' ? ['light', 'omarchy'] : ['omarchy', initial]) {
+              await page.selectOption('#theme', choice)
+              await click('.save-bar .primary')
+              await page.waitForFunction((theme) => {
+                const { omarchy } = lab.state.appearance
+                const root = document.documentElement
+                const painted = root.style.getPropertyValue('--theme-background')
+                if (lab.state.prefs.theme !== theme) return false
+                if (theme !== 'omarchy') return !painted
+                return root.dataset.theme === (omarchy.dark ? 'dark' : 'light') && painted === (omarchy.colors?.background || '')
+              }, choice)
+              await page.waitForSelector('#discard-settings', { state: 'hidden' })
+              assert.equal(await page.isHidden('#theme-hint'), choice !== 'omarchy')
+              if (choice === 'omarchy') {
+                const { name, low_contrast } = await page.evaluate(() => lab.state.appearance.omarchy)
+                const hint = await page.textContent('#theme-hint')
+                assert(hint.includes(name) && hint.includes('built-in') === !!low_contrast, hint)
+              }
+            }
+            await page.evaluate(() => {
+              lab.state.appearance.omarchy_available = false
+              lab.fire('settings', lab.state)
+            })
+            assert.equal(await page.locator('#theme [value=omarchy]').count(), initial === 'omarchy' ? 1 : 0)
+            await page.evaluate(() => {
+              lab.state.appearance.omarchy_available = true
+              lab.fire('settings', lab.state)
+            })
+            assert.equal(await page.locator('#theme [value=omarchy]').count(), 1)
             await page.locator('#theme').scrollIntoViewIfNeeded()
             await page.locator('.group:has(#theme)').screenshot({
               path: join(out, name + '-appearance.png'), animations: 'disabled',
