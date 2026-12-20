@@ -22,7 +22,7 @@ Run `reflexdesk doctor` to check the display session. The Linux report labels it
 | Reading windows, clicking, typing, tab batches, displays, window and system commands | No | No adapter exists |
 | Takeover pause and double Escape | No | They belong to desktop control |
 | Saving keys in the app | No. Keys come from the environment or `~/.env` | No credential store adapter |
-| Global shortcut | X11 only (Ctrl+Alt+Space). Wayland compositors do not allow it | Not verified |
+| Global shortcut | X11 only (Ctrl+Alt+Space). On Wayland, bind a command in your compositor | Not verified |
 
 ## Build
 
@@ -47,6 +47,12 @@ scripts/linux-container-check.sh
 ```
 
 It builds, lints and tests in an Ubuntu 24.04 container and starts the interface under a virtual display. If the window is blank on your machine, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` and `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
+## Wayland shortcuts
+
+For the default profile, bind the path to your built executable with `--toggle` to show or hide the idle bar, or `--console` to open the console. For example, if the binary is on your PATH, use `reflexdesk --toggle`. The first invocation starts Hover. An isolated profile uses its own lock and does not forward commands.
+
+Hover skips global shortcut registration on Wayland and asks the compositor to handle dragging. The widget requests its own size without reading global coordinates. Placement and tiling remain up to your compositor. These behaviors still need verification on a live Wayland desktop.
 
 ## What a real adapter needs
 

@@ -58,6 +58,14 @@ fn place(app: &AppHandle) -> WidgetPlace {
         .map(|d| *d.place.lock().unwrap())
         .unwrap_or_default()
 }
+fn wayland() -> bool {
+    cfg!(target_os = "linux")
+        && matches!(
+            crate::platform::linux_session(),
+            "wayland" | "hyprland" | "sway"
+        )
+}
+
 fn move_widget(app: &AppHandle, x: f64, y: f64, done: bool) -> Result<()> {
     let w = app
         .get_webview_window("widget")
@@ -66,6 +74,12 @@ fn move_widget(app: &AppHandle, x: f64, y: f64, done: bool) -> Result<()> {
         (0.0..=800.).contains(&x) && (0.0..=600.).contains(&y),
         "Invalid drag point"
     );
+    if wayland() {
+        if !done {
+            w.start_dragging()?;
+        }
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     let pin = {
         extern "C" {
@@ -287,6 +301,17 @@ fn resize_widget(
         width = width.max(requested.clamp(316, 680) as f64);
     }
     dock_control(view != "pebble");
+    // On Wayland the compositor owns placement. Do not require global
+    // coordinates to transition from the small bar to a larger view.
+    if wayland() {
+        let size = LogicalSize::new(width, height);
+        w.set_min_size(None::<LogicalSize<f64>>)?;
+        w.set_max_size(None::<LogicalSize<f64>>)?;
+        w.set_min_size(Some(size))?;
+        w.set_max_size(Some(size))?;
+        w.set_size(size)?;
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     {
         extern "C" {
@@ -1705,7 +1730,7 @@ fn windows(app: &AppHandle) -> Result<()> {
         .decorations(false)
         .transparent(true)
         .shadow(false)
-        .resizable(false)
+        .resizable(id == "widget" && wayland())
         .skip_taskbar(true)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
@@ -1779,22 +1804,24 @@ fn startup(app: &AppHandle) -> Result<()> {
     let chosen = std::env::var("HOVER_SHORTCUT")
         .ok()
         .filter(|v| !v.trim().is_empty() && v.len() <= 40);
-    for key in chosen
-        .iter()
-        .map(String::as_str)
-        .chain(defaults.iter().copied())
-    {
-        if app
-            .global_shortcut()
-            .on_shortcut(key, |h, _, event| {
-                if event.state == ShortcutState::Pressed {
-                    toggle(h);
-                }
-            })
-            .is_ok()
+    if !wayland() {
+        for key in chosen
+            .iter()
+            .map(String::as_str)
+            .chain(defaults.iter().copied())
         {
-            hotkey = key.into();
-            break;
+            if app
+                .global_shortcut()
+                .on_shortcut(key, |h, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        toggle(h);
+                    }
+                })
+                .is_ok()
+            {
+                hotkey = key.into();
+                break;
+            }
         }
     }
     app.manage(Desktop {
@@ -2021,7 +2048,14 @@ fn startup(app: &AppHandle) -> Result<()> {
             })
             .build(app)?;
     }
-    reveal_widget(app);
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--console")
+    {
+        show(app, "console", true);
+    } else {
+        reveal_widget(app);
+    }
     Ok(())
 }
 static STARTED: std::sync::LazyLock<std::time::Instant> =
@@ -2060,12 +2094,18 @@ pub fn run() {
             std::process::exit(2);
         }
     } else {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            reveal_widget(app)
-        }));
+        builder = builder.plugin(tauri_plugin_single_instance::init(
+            |app, args, _| match args.get(1).map(String::as_str) {
+                Some("--toggle") => toggle(app),
+                Some("--console") => show(app, "console", true),
+                _ => reveal_widget(app),
+            },
+        ));
+    }
+    if !wayland() {
+        builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
     let app = builder
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![control])
         .setup(|app| {
             startup(app.handle())?;
