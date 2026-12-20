@@ -126,6 +126,10 @@ This skips saved keys, the Keychain and `~/.env`. Environment variables still ap
 
 Take the inbox above. Hover can read the names of controls in the active window with screenshots off. It looks for **Unread**, checks whether it can act, then checks the result. If it cannot tell whether the click worked, it reports that uncertainty.
 
+Try **Open a new tab** with your browser in front. Hover checks for exactly one new tab in that window and keeps track of the original tabs. If the browser doesn’t expose tab identities, check the tab bar yourself. Hover sends the shortcut once.
+
+If two buttons have the same label, include the row in your request. For example, try **Click Open in the Budget row**. If another window takes focus, bring the intended window back to the front before continuing.
+
 ![Hover finds the Unread button. Local rules can allow, ask or block. After one click Hover checks whether the filter is on.](docs/img/how-a-click-is-decided.svg)
 
 With a Google AI Studio key, you can turn on [Gemini Decision 2](docs/DECISION-2.md). It answers five questions in one call.

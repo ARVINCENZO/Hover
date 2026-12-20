@@ -2,6 +2,13 @@
 
 All notable changes to Hover are documented here.
 
+## [0.8.13] - 2026-12-20
+
+### Desktop control
+- “Open a new tab” checks for a single added tab in the original browser window. If Hover cannot confirm it, it says so and never repeats the shortcut. On Mac, an inconclusive hit test now has its own message.
+- Hover can ignore a standalone “Updated 2s ago” timer while checking an ordinary button. A timer alone cannot confirm a click. A moved button can be selected again before any input. Mac capture can restart once when only the window title changed.
+- More spoken commands work locally, including “turn the sound back on”, “visit example dot com” and “open the top four search results in new tabs”. If several controls have the same label, Hover suggests naming a row.
+
 ## [0.8.12] - 2026-12-20
 
 ### Mac distribution
