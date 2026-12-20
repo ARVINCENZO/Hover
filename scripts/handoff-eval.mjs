@@ -12,7 +12,7 @@ export function parse(text) {
 const load = (file) => parse(readFileSync(file, 'utf8'))
 const roles = ['agent', 'user', 'both']
 export function panel(split) {
-  if (!['dev', 'eval'].includes(split)) throw Error('Choose dev or eval')
+  if (!['dev', 'eval', 'stress'].includes(split)) throw Error('Choose dev, eval or stress')
   const cases = load(new URL('./handoff-cases.json', import.meta.url))[split]
   return cases.map(([expected, task]) => {
     if (!roles.includes(expected) || !task?.trim()) throw Error('Bad reference')

@@ -14,7 +14,7 @@ const firstAgent = key.findIndex((x) => x.role === 'agent')
 const changed = (i, role) => key.with(i, { id: key[i].id, role })
 
 test('case ids bind the task text, the split is disjoint and requests omit the answer key', () => {
-  const all = dev.concat(panel('eval'))
+  const all = dev.concat(panel('eval'), panel('stress'))
   assert.equal(new Set(all.map((x) => x.id)).size, all.length)
   for (const { id, task, ...rest } of request(all).items) {
     assert.ok(id && task)

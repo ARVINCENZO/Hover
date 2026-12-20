@@ -114,6 +114,7 @@ Can the assistant finish a useful part of the task before asking the user for th
 
 1. Run `node scripts/handoff-eval.mjs request dev`. Give only its output to an operator with all tools disabled. Keep its JSON answer outside the repository. Compare a control and a proposed change on the same input. Change one thing at a time.
 2. Repeat on the development cases as needed. Freeze the candidate, request the separate `eval` panel once, and run both versions on that panel. These are public regression fixtures. Use fresh independently labelled examples for generalization claims.
+   Use the separate `stress` panel to check four families of near-identical tasks. Each family changes a goal, permission or completion detail so that the correct answer changes. Use the same commands with `stress` in place of `eval`.
 3. Optionally have a separate reviewer check the proposals before revealing the key. Keep reviewer decisions separate from the operator results. Neither a label nor reviewer agreement supplies approval.
 
 ```sh
