@@ -298,6 +298,7 @@ pub struct Prefs {
     pub display_name: String,
     pub timezone: String,
     pub budget: f64,
+    pub theme: crate::theme::Theme,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -341,6 +342,7 @@ impl Default for Prefs {
             display_name: String::new(),
             timezone: "local".into(),
             budget: 1.0,
+            theme: crate::theme::Theme::System,
         }
     }
 }

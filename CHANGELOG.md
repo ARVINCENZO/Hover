@@ -4,6 +4,10 @@ All notable changes to Hover are documented here.
 
 ## [Unreleased] - release hardening, 2026-12-19
 
+### Appearance
+- In Connections > Integrations, choose Light, Dark or Match system. Match system follows the OS by default.
+- The UI audit supports AUDIT_THEME=light or dark and measures Oklab text colours in sRGB.
+
 ### Honest platform status
 - Linux now builds and starts, with desktop control reported as unavailable. See `docs/LINUX.md`.
 - `platform::capabilities()` states what each operating system supports. The interface, error text, `reflexdesk doctor` and the README matrix all read it.

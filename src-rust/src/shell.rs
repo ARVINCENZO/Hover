@@ -576,6 +576,12 @@ fn display_event(app: &AppHandle, kind: &str, payload: Value) {
             source_display_picker(app, None, 0);
         }
 
+        "settings" => {
+            window_theme(app, &payload["appearance"]);
+            for name in ["overlay", "confirm"] {
+                send(app, name, "theme", &payload["appearance"]);
+            }
+        }
         "review" => {
             if let (Ok(card), Ok(win)) = (
                 serde_json::from_value::<Review>(payload.clone()),
@@ -711,6 +717,29 @@ fn display_event(app: &AppHandle, kind: &str, payload: Value) {
     for name in ["console", "widget"] {
         send(app, name, kind, &payload)
     }
+}
+/// Match the console's native frame and first paint to the chosen appearance.
+fn window_theme(app: &AppHandle, appearance: &Value) {
+    let Some(win) = app.get_webview_window("console") else {
+        return;
+    };
+    let forced = match appearance["theme"].as_str() {
+        Some("light") => Some(false),
+        Some("dark") => Some(true),
+        _ => None,
+    };
+    let _ = win.set_theme(forced.map(|dark| {
+        if dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        }
+    }));
+    let dark = forced.unwrap_or_else(|| win.theme().is_ok_and(|t| t == tauri::Theme::Dark));
+    let paint = if dark { [15, 22, 34] } else { [249, 251, 254] };
+    let _ = win.set_background_color(Some(tauri::webview::Color(
+        paint[0], paint[1], paint[2], 255,
+    )));
 }
 fn retire_overlay(app: &AppHandle, ms: u64) {
     let id = OVERLAY_ID.fetch_add(1, Ordering::SeqCst) + 1;
@@ -889,6 +918,10 @@ impl Desktop {
     }
     async fn handle(&self, app: &AppHandle, label: &str, op: &str, data: Value) -> Result<Value> {
         let rt = &self.rt;
+        // Confirm and overlay may read only the theme, never the full snapshot.
+        if op == "appearance" && matches!(label, "confirm" | "overlay") {
+            return Ok(crate::theme::appearance(rt.preferences().theme));
+        }
         if label == "confirm" {
             return match op {
                 "card" => Ok(json!(rt.card())),
@@ -1657,7 +1690,6 @@ fn windows(app: &AppHandle) -> Result<()> {
         .center()
         .on_navigation(internal)
         .visible(false)
-        .theme(Some(tauri::Theme::Light))
         .background_color(tauri::webview::Color(249, 251, 254, 255))
         .build()?;
     if protect_capture {
@@ -1786,6 +1818,7 @@ fn startup(app: &AppHandle) -> Result<()> {
         *rt.mode.lock().unwrap() = rt.preferences().control_mode;
     }
     windows(app)?;
+    window_theme(app, &crate::theme::appearance(rt.preferences().theme));
     #[cfg(target_os = "macos")]
     {
         extern "C" {

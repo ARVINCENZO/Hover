@@ -16,7 +16,7 @@ const faults = [],
   checks = []
 const only = process.env.ENGINE
 const local = 'http://127.0.0.1:17773/'
-const fixtures = () => {
+const fixtures = (theme = 'light') => {
   const surface = new URLSearchParams(location.search).get('surface')
   const callbacks = [],
     listeners = []
@@ -48,6 +48,7 @@ const fixtures = () => {
       display_name: '',
       timezone: 'local',
       budget: 1,
+      theme,
       agent_id: '',
       fish_voice: '',
       gemini_voice: 'Aoede',
@@ -67,6 +68,9 @@ const fixtures = () => {
     state: 'idle',
     shortcut: 'Alt+Space',
     cost: [0, 0, 0],
+    appearance: {
+      theme,
+    },
   }
   const step = {
     at: '2026-12-01T19:02:01Z',
@@ -125,6 +129,7 @@ const fixtures = () => {
       const { op, data } = args
       calls.push({ op, data })
       if (op === 'snapshot') return structuredClone(state)
+      if (op === 'appearance') return structuredClone(state.appearance)
       if (op === 'auth_status') {
         const snap = data.draft
         const session = (name) => snap[name + '_profile'] || ''
@@ -392,7 +397,7 @@ const run = async (engine) => {
         })
       })
       await page.addInitScript({ path: axeSource })
-      await page.addInitScript(fixtures)
+      await page.addInitScript(fixtures, process.env.AUDIT_THEME || 'light')
       await page.goto(local + 'index.html?surface=' + surface)
       const snap = async (label) => {
         await page.evaluate(async () => {
