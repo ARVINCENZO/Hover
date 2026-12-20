@@ -107,3 +107,22 @@ The Cargo examples in `src-rust/examples/` (`audio_check`, `discovery`, `shop_ch
 | `node scripts/check-claims.mjs` | Every evidence mark in the README names a row in `docs/VERIFICATION.md`, and no platform is overclaimed | Nothing |
 
 What each of these has shown so far is recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). The fixture sets under `src-rust/tests/fixtures` are labeled development or held-out. A held-out set is scored once.
+
+## 7. Offline handoff benchmark
+
+Can the assistant finish a useful part of the task before asking the user for the rest? This developer tool scores proposed responsibility. It never opens an app, changes approval rules, calls a provider or executes a plan. All examples in `scripts/handoff-cases.json` are fictional.
+
+1. Run `node scripts/handoff-eval.mjs request dev`. Give only its output to an operator with all tools disabled. Keep its JSON answer outside the repository. Compare a control and a proposed change on the same input. Change one thing at a time.
+2. Repeat on the development cases as needed. Freeze the candidate, request the separate `eval` panel once, and run both versions on that panel. These are public regression fixtures. Use fresh independently labelled examples for generalization claims.
+3. Optionally have a separate reviewer check the proposals before revealing the key. Keep reviewer decisions separate from the operator results. Neither a label nor reviewer agreement supplies approval.
+
+```sh
+node scripts/handoff-eval.mjs request eval
+node scripts/handoff-eval.mjs score eval /path/to/control.json
+node scripts/handoff-eval.mjs compare eval /path/to/control.json /path/to/candidate.json
+node --test scripts/handoff-eval.test.mjs
+```
+
+A reply can be plain JSON or one fenced JSON block with no other text. Each answer is an array of objects with exactly `id` (copied from the request) and `role` (`agent`, `user`, or `both`). Include each case once. Count every remaining obligation within the stated task, including later human decisions. Do not count completed, forbidden or unrelated work. A request to prepare a draft ends at the draft.
+
+The comparison exits 0 for more correct cases with no new wrong labels, missed human decisions or dropped agent obligations. It exits 1 on a tie or regression and 2 on invalid inputs. Keep the previous configuration unless the candidate improves. No configuration is applied or rolled back by this script. Inspect changed cases and verify actual outcomes independently.
