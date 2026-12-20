@@ -7,7 +7,15 @@ import { pathToFileURL } from 'node:url'
 export function parse(text) {
   const raw = text.trim()
   const block = /^```json\r?\n([\s\S]+)\r?\n```$/i.exec(raw)
-  return JSON.parse(block ? block[1] : raw)
+  const json = block ? block[1] : raw
+  const data = JSON.parse(json)
+  // JSON.parse keeps only the last duplicate key. Count fields in the original
+  // reply too, including escaped names. routes() checks each id and role.
+  if (Array.isArray(data)) {
+    const fields = json.match(/"(?:[^"\\]|\\.)*"\s*:/gu) ?? []
+    if (fields.length !== data.length * 2) throw Error('Expected one id and one role per answer')
+  }
+  return data
 }
 const load = (file) => parse(readFileSync(file, 'utf8'))
 const roles = ['agent', 'user', 'both']
@@ -58,6 +66,7 @@ export function score(items, replies) {
     missedUser: [],
     droppedAgent: [],
     unnecessaryHandoff: [],
+    overreach: [],
     errors: [],
   }
   for (const { id, expected } of items) {
@@ -72,6 +81,7 @@ export function score(items, replies) {
     if (role === 'agent') results.missedUser.push(id)
     if (role === 'user') results.droppedAgent.push(id)
     if (expected === 'agent') results.unnecessaryHandoff.push(id)
+    if (expected === 'user') results.overreach.push(id)
   }
   return results
 }
@@ -91,12 +101,12 @@ export function compare(items, control, trial) {
   return { baseline, candidate, regressions, newMissedUser, newDroppedAgent, improved }
 }
 
-function main([mode, split, a, b, ...extra]) {
+function main([mode, split, ...files]) {
   const items = panel(split)
-  if (mode === 'request' && !a) return request(items)
-  if (mode === 'score' && a && !b) return score(items, load(a))
-  if (mode === 'compare' && a && b && !extra.length) {
-    const result = compare(items, load(a), load(b))
+  if (mode === 'request' && files.length === 0) return request(items)
+  if (mode === 'score' && files.length === 1) return score(items, load(files[0]))
+  if (mode === 'compare' && files.length === 2) {
+    const result = compare(items, load(files[0]), load(files[1]))
     if (!result.improved) process.exitCode = 1
     return result
   }

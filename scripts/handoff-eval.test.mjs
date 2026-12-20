@@ -11,6 +11,7 @@ const dev = panel('dev')
 const key = dev.map(({ id, expected }) => ({ id, role: expected }))
 const both = key.findIndex((x) => x.role === 'both')
 const firstAgent = key.findIndex((x) => x.role === 'agent')
+const firstUser = key.findIndex((x) => x.role === 'user')
 const changed = (i, role) => key.with(i, { id: key[i].id, role })
 
 test('case ids bind the task text, the split is disjoint and requests omit the answer key', () => {
@@ -33,6 +34,9 @@ test('partial credit cannot hide either half of shared responsibility', () => {
   assert.deepEqual(b.droppedAgent, [key[both].id])
   assert.deepEqual(b.unnecessaryHandoff, [])
   assert.deepEqual(score(dev, changed(firstAgent, 'both')).unnecessaryHandoff, [key[firstAgent].id])
+  assert.deepEqual(score(dev, changed(firstUser, 'both')).overreach, [key[firstUser].id])
+  assert.deepEqual(score(dev, changed(firstUser, 'agent')).overreach, [key[firstUser].id])
+  assert.deepEqual(score(dev, key).overreach, [])
 })
 
 test('extra columns, missing ids, duplicates, unsolicited text and invented roles fail closed', () => {
@@ -76,11 +80,25 @@ test('CLI differentiates a gain, a tie and malformed evidence without echoing it
   writeFileSync(join(dir, 'good'), JSON.stringify(key))
   writeFileSync(join(dir, 'base'), JSON.stringify(changed(both, 'user')))
   writeFileSync(join(dir, 'broken'), 'PRIVATE-TEXT')
+  writeFileSync(
+    join(dir, 'duplicate'),
+    JSON.stringify(key).replace('"role":', '"role":"user","role":'),
+  )
   assert.equal(run('compare', 'dev', 'base', 'good').status, 0)
   assert.equal(run('compare', 'dev', 'good', 'good').status, 1)
+  assert.equal(run('score', 'dev', 'duplicate').status, 2)
+  assert.equal(run('request', 'dev', '', 'unused').status, 2)
+  assert.equal(run('score', 'dev', 'good', '').status, 2)
   const invalid = run('score', 'dev', 'broken')
   assert.equal(invalid.status, 2)
   assert.doesNotMatch(invalid.stdout + invalid.stderr, /PRIVATE-TEXT/)
+})
+
+test('reject duplicate JSON fields before a later answer can replace them', () => {
+  const json = JSON.stringify(key)
+  assert.deepEqual(parse(json), key)
+  assert.throws(() => parse(json.replace('"id":', '"id":"unknown","id":')))
+  assert.throws(() => parse(json.replace('"role":', '"ro\\u006ce":"invalid","role":')))
 })
 
 test('one JSON block is accepted only without commentary or other blocks', () => {
