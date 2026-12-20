@@ -14,6 +14,15 @@ Download the installer and SHA256SUMS from the same release. Compare the hash fo
 shasum -a 256 Hover-macOS.dmg
 ```
 
+Starting with 0.8.12, macOS releases require Apple notarization. To check the downloaded disk image and the installed app with Gatekeeper, run
+
+```sh
+spctl --assess --type open --context context:primary-signature --verbose=2 Hover-macOS.dmg
+spctl --assess --type execute --verbose=2 /Applications/Hover.app
+```
+
+Both should report `accepted` and `Notarized Developer ID`.
+
 **Windows PowerShell** (substitute arm64 for x64 on ARM devices)
 
 ```powershell

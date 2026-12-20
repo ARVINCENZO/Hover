@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import tempfile
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -39,6 +40,19 @@ class ReleaseTests(unittest.TestCase):
                     (root / "SHA256SUMS").write_text(release.digest(file) + "  ./" + filename + "\r\n")
                 release.prepare("1.0.0", False, False)
                 self.assertEqual(set(p.name for p in Path("publish").iterdir()), {*release.NAMES, "SHA256SUMS"})
+                # The publisher must not substitute the unsigned DMG when signing is required.
+                shutil.rmtree("publish")
+                with self.assertRaises(FileNotFoundError):
+                    release.prepare("1.0.0", True, False)
+                shutil.rmtree("publish")
+                signed = Path("incoming/signed-mac/release")
+                signed.mkdir(parents=True)
+                dmg = signed / release.NAMES[0]
+                dmg.write_bytes(b"s" * 1000001)
+                (signed / "SHA256SUMS").write_text(release.digest(dmg) + "  " + dmg.name + "\n")
+                release.prepare("1.0.0", True, False)
+                self.assertEqual(release.digest(dmg), release.digest(Path("publish") / dmg.name))
+                self.assertIn("notarized by Apple", Path("release-notes.md").read_text())
                 file.write_bytes(b"y" * 1000001)
                 with self.assertRaises(SystemExit):
                     release.verified("desktop-Windows-arm64", filename)

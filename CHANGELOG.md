@@ -2,6 +2,12 @@
 
 All notable changes to Hover are documented here.
 
+## [0.8.12] - 2026-12-20
+
+### Mac distribution
+- The universal Mac app and disk image now require a Developer ID signature, Apple notarization, stapled tickets and Gatekeeper approval before publication. Windows signing is still pending.
+- If you installed the earlier Mac build, quit Hover and replace it in Applications. macOS may ask you to confirm permissions again after the change in signing identity.
+
 ## [0.8.11] - 2026-12-20
 
 ### Downloads

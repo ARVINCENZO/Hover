@@ -49,7 +49,9 @@ Hover is an [open-source](LICENSE) assistant that floats above your apps. Use it
 - **Mac** · [Download the universal disk image](https://github.com/promptadvisers/hover/releases/latest/download/Hover-macOS.dmg), open it and drag Hover to Applications. Launch Hover from Applications.
 - **Windows 10 or 11** · Choose [x64](https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-x64-setup.exe) for Intel or AMD, or [ARM64](https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-arm64-setup.exe) for Snapdragon. Check **Settings > System > About > System type** if unsure. Run the installer and open Hover from Start.
 
-Check the [release notes](https://github.com/promptadvisers/hover/releases/latest) for signing status. The first release, 0.8.11, has no Apple notarization or Windows publisher signature. Your system may warn or block installation. Keep your security settings enabled. If blocked, use the source instructions below.
+**Mac** · From 0.8.12, the app and disk image are signed with Developer ID and notarized by Apple. If upgrading from 0.8.11, quit Hover and replace the copy in Applications. macOS may ask you to confirm permissions again.
+
+**Windows** · The installers still lack a publisher signature. Check the [release notes](https://github.com/promptadvisers/hover/releases/latest) and [verify your download](docs/RELEASES.md#verify-a-download). If installation is blocked, keep security protections enabled and use the source instructions below.
 
 Already installed? [Pick a connection](#2-pick-one-connection).
 

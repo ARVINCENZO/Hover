@@ -8,6 +8,17 @@ umask 077
 # Keep signing secrets out of inherited environments.
 export -n MAC_P12_BASE64 MAC_P12_PASSWORD ASC_KEY_BASE64
 tmp=$(mktemp -d "$RUNNER_TEMP/hover.XXXXXXXX")
+# The build job records the exact archive and its universal executable.
+expected=$(awk '$2=="./Hover-macOS.zip" {print $1}' incoming/release/SHA256SUMS)
+[[ $expected =~ ^[a-f0-9]{64}$ ]]
+printf '%s  %s\n' "$expected" incoming/release/Hover-macOS.zip | shasum -a 256 -c -
+mkdir "$tmp/unpack"
+ditto -x -k incoming/release/Hover-macOS.zip "$tmp/unpack"
+app="$tmp/unpack/Hover.app"
+[[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") = app.reflexdesk.desktop ]]
+[[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") = "$(plutil -extract version raw package.json)" ]]
+codesign --verify --strict --deep "$app"
+xcrun lipo "$app/Contents/MacOS/reflexdesk" -verify_arch x86_64 arm64
 kc="$tmp/release.keychain-db"
 cleanup() {
   security delete-keychain "$kc" >/dev/null 2>&1 || true
@@ -25,20 +36,25 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$
 unset MAC_P12_BASE64 MAC_P12_PASSWORD ASC_KEY_BASE64 pass
 identity=$(security find-identity -v -p codesigning "$kc" | awk -v id="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0,id) {print $2}')
 [[ $identity =~ ^[0-9A-Fa-f]{40}$ ]]
-ditto -x -k incoming/release/Hover-macOS.zip "$tmp"
-app="$tmp/Hover.app"
-codesign --verify --strict --deep "$app"
-xcrun lipo "$app/Contents/MacOS/reflexdesk" -verify_arch x86_64 arm64
 codesign --force --sign "$identity" --keychain "$kc" --timestamp --options runtime --entitlements scripts/release.entitlements "$app"
 codesign --verify --strict --deep "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
 notarize() {
-  xcrun notarytool submit "$1" --key "$tmp/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait --timeout 45m
+  xcrun notarytool submit "$1" --key "$tmp/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait --timeout 45m --output-format json > "$tmp/result.json"
+  plutil -extract id raw "$tmp/result.json"
+  [[ $(plutil -extract status raw "$tmp/result.json") = Accepted ]]
+}
+staple() {
+  # It can take a moment for a new ticket to become available.
+  for delay in 0 15 30 60; do
+    sleep "$delay"
+    if xcrun stapler staple "$1" && xcrun stapler validate "$1"; then return 0; fi
+  done
+  return 1
 }
 ditto -c -k --keepParent --norsrc "$app" "$tmp/app.zip"
 notarize "$tmp/app.zip"
-xcrun stapler staple "$app"
-xcrun stapler validate "$app"
+staple "$app"
 spctl --assess --type execute --verbose "$app"
 mkdir -p release "$tmp/source"
 ditto "$app" "$tmp/source/Hover.app"
@@ -47,8 +63,7 @@ disk=release/Hover-macOS.dmg
 hdiutil create -quiet -volname Hover -srcfolder "$tmp/source" -fs HFS+ -format UDZO "$disk"
 codesign --sign "$identity" --keychain "$kc" --timestamp "$disk"
 notarize "$disk"
-xcrun stapler staple "$disk"
-xcrun stapler validate "$disk"
+staple "$disk"
 codesign --verify --strict "$disk"
 hdiutil verify -quiet "$disk"
 spctl --assess --type open --context context:primary-signature --verbose "$disk"
