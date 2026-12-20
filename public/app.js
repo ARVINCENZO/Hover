@@ -544,7 +544,7 @@ function showModelPicker() {
   }
   modelPicker($('#dialog'), state.prefs, () => {
     unchanged()
-    return send('list_models')
+    return send('list_models', { expected })
   }, (field, choice) => {
     unchanged()
     return chooseModel(field, choice)

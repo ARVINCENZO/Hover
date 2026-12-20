@@ -1097,10 +1097,6 @@ impl Desktop {
                 return self.connections.handle(rt, op, data).await;
             }
             "list_models" if label == "widget" && data.get("draft").is_none() => {
-                ensure!(
-                    rt.preferences().vessel == crate::settings::Vessel::Codex,
-                    "Choose Codex CLI first"
-                );
                 return self.connections.handle(rt, op, data).await;
             }
             "dismiss_intro" if label == "widget" => {

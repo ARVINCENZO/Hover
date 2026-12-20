@@ -78,6 +78,7 @@ impl Connections {
         *rt.keys.write().unwrap() = next;
         let previous = rt.preferences();
         if p != (Prefs {
+            theme: p.theme,
             fish_voice: p.fish_voice.clone(),
             gemini_voice: p.gemini_voice.clone(),
             duplex_voice: p.duplex_voice.clone(),
@@ -233,6 +234,10 @@ impl Connections {
             "setup_guide" => accounts::setup_guide(arg("name")?)?,
             "test_provider" | "list_models" => {
                 let _guard = rt.session()?;
+                // A chat picker may only query the saved provider it opened on.
+                if op == "list_models" && data.get("draft").is_none() {
+                    self.revision(rt, &data)?;
+                }
                 let p = self.draft(rt, &data)?;
                 if p.vessel != Vessel::Local {
                     rt.preferences().require_network()?

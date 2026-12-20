@@ -1537,9 +1537,19 @@ const run = async (engine) => {
         await click('#dialog [value=apply]')
         await page.waitForFunction(()=>document.querySelector('.chat-model').textContent.includes('opus'))
         assert.deepEqual((await calls('select_model')).at(-1).data.field, 'model')
-        await page.evaluate(() => { lab.state.prefs.vessel = 'gemini' })
-        await page.evaluate(() => lab.fire('settings', lab.state))
+        await action('pick-model')
+        await page.selectOption('#model-chat-choice', 'haiku')
+        const priorSaves = (await calls('select_model')).length
+        await page.evaluate(() => {
+          lab.state.prefs.vessel = 'gemini'
+          lab.state.settings_id = 'switched-provider'
+          lab.fire('settings', lab.state)
+        })
         await page.waitForFunction(() => document.querySelector('.chat-model').hidden)
+        await click('#dialog [value=apply]')
+        await page.getByText('Settings changed. Reopen the model picker.').waitFor()
+        assert.equal((await calls('select_model')).length, priorSaves)
+        await click('#dialog [value=cancel]')
         await page.evaluate(() => { lab.state.prefs.vessel = 'codex' })
         await page.evaluate(() => lab.fire('settings', lab.state))
         await page.waitForFunction(() => !document.querySelector('.chat-model').hidden)

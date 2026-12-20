@@ -455,6 +455,50 @@ async fn widget_picks_one_model_at_a_time_without_changing_access_or_accepting_a
 }
 
 #[tokio::test]
+async fn local_picker_cannot_switch_providers_or_load_after_a_settings_change() {
+    use reflexdesk::settings::{Speech, Vessel};
+    use serde_json::json;
+    let lab = Lab::new(Default::default(), 0, false);
+    let choices = reflexdesk::connections::Connections::new(false);
+    let mut p = lab.rt.preferences();
+    p.local_only = true;
+    p.reflex = false;
+    p.workspace = false;
+    p.embedding = false;
+    p.vessel = Vessel::Local;
+    p.voice = Speech::Text;
+    let id = || lab.rt.snapshot()["settings_id"].clone();
+    choices
+        .handle(&lab.rt, "prefs", json!({"expected":id(),"draft":p}))
+        .await
+        .unwrap();
+    let old = id();
+    let change = |field: &str, choice: &str| json!({"field":field,"choice":choice,"expected":id()});
+    choices
+        .handle(&lab.rt, "select_model", change("model", "fixture-local"))
+        .await
+        .unwrap();
+    p.local_model = "fixture-local".into();
+    assert!(choices
+        .handle(&lab.rt, "list_models", json!({"expected":old}))
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("Settings changed"));
+    for (field, choice) in [
+        ("model", "fixture-cloud"),
+        ("voice", "duplex"),
+        ("vessel", "claude"),
+    ] {
+        assert!(choices
+            .handle(&lab.rt, "select_model", change(field, choice))
+            .await
+            .is_err());
+    }
+    assert_eq!(lab.rt.preferences(), p);
+}
+
+#[tokio::test]
 async fn a_connection_draft_cannot_enable_yolo() {
     let lab = Lab::new(Default::default(), 0, false);
     let current = lab.rt.snapshot();
