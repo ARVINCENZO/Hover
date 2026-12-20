@@ -204,6 +204,17 @@ impl Frame {
         !self.visual_digest.is_empty() && self.visual_digest == other.visual_digest
     }
     pub fn identity(&self) -> String {
+        self.frame_digest(false)
+    }
+    /// Only normalize standalone elapsed-time spans. Keep every target,
+    /// position, label, field, page and other span in the fingerprint.
+    pub(crate) fn content_identity(&self) -> String {
+        self.frame_digest(true)
+    }
+    fn frame_digest(&self, elapsed: bool) -> String {
+        static TIMER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"^(Updated |Refreshed )[0-9]{1,7}(s ago| seconds? ago)$").unwrap()
+        });
         fn feed_str(h: &mut Sha256, s: &str) {
             h.update((s.len() as u64).to_le_bytes());
             h.update(s.as_bytes());
@@ -231,7 +242,16 @@ impl Frame {
         }
         h.update((self.spans.len() as u64).to_le_bytes());
         for s in &self.spans {
-            feed_str(&mut h, &s.text);
+            if let Some(m) = elapsed.then(|| TIMER.captures(&s.text)).flatten() {
+                h.update([1]);
+                feed_str(&mut h, &m[1]);
+                feed_str(&mut h, &m[2]);
+            } else {
+                if elapsed {
+                    h.update([0]);
+                }
+                feed_str(&mut h, &s.text);
+            }
             feed_rect(&mut h, &s.rect);
         }
         h.update([self.restricted as u8, self.x_page.draft as u8]);
@@ -395,7 +415,8 @@ impl Step {
         };
         let exact = matching(&name);
         if !exact.is_empty() || binding == ClickBinding::ExactLabel {
-            ensure!(exact.len() == 1, "Missing or ambiguous control");
+            ensure!(!exact.is_empty(), "The requested control is no longer visible. Check the current window and name the visible button.");
+            ensure!(exact.len() == 1, "Missing or ambiguous control. Several controls share that label. Specify the row, such as ‘click Open in the Budget row’.");
             return Ok(exact);
         }
         let phrase = name.trim_end_matches(['.', '!']).trim();
@@ -845,5 +866,35 @@ impl Permissions {
         } else {
             "Desktop control is reconnecting. Restart Hover if the input monitor stays offline."
         }
+    }
+}
+
+#[test]
+fn timer_fingerprint_preserves_row_identity_and_other_numbers() {
+    let mut f = Frame::default();
+    f.targets.push(Target {
+        label: "Open".into(),
+        context: "Draft".into(),
+        ..Default::default()
+    });
+    f.spans.push(Span {
+        text: "Updated 1s ago".into(),
+        ..Default::default()
+    });
+    let mut after = f.clone();
+    after.spans[0].text = "Updated 2s ago".into();
+    assert_ne!(f.identity(), after.identity());
+    assert_eq!(f.content_identity(), after.content_identity());
+    after.targets[0].context = "Report".into();
+    assert_ne!(f.content_identity(), after.content_identity());
+    after.targets[0].context = "Draft".into();
+    for (a, b) in [
+        ("5m", "9m"),
+        ("Updated 1s ago", "Updated 2s ago by Jo"),
+        ("Invoice 11", "Invoice 12"),
+    ] {
+        f.spans[0].text = a.into();
+        after.spans[0].text = b.into();
+        assert_ne!(f.content_identity(), after.content_identity());
     }
 }

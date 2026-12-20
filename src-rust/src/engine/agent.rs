@@ -140,6 +140,15 @@ fn launch_allowed_by_goal(goal: &str, nav: &Navigation) -> bool {
             .any(|s| s.trim_end_matches(['.', ',']) == target),
     }
 }
+/// The screen changed before anything was sent, so looking again is safe.
+#[derive(Debug)]
+struct Moved;
+impl std::fmt::Display for Moved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The target moved or the screen changed. I discarded the action.")
+    }
+}
+impl std::error::Error for Moved {}
 impl Run<'_> {
     pub(super) async fn agent_observation(
         &mut self,
@@ -194,6 +203,7 @@ impl Run<'_> {
         let mut waits = 0;
         let mut count = 0;
         let mut last_verified = false;
+        let mut moved = 0;
         let current_view = references_current_view(goal);
         let navigation_first = initial_view.is_none() && wants_navigation(goal) && !current_view;
         let mut cached_after = initial_view;
@@ -610,12 +620,31 @@ impl Run<'_> {
             ));
             let repeatable = matches!(action.gesture, Gesture::Scroll { .. });
             ensure!(
-                actions.insert(key) || repeatable,
+                actions.insert(key.clone()) || repeatable,
                 "Already sent this action once. I stopped before repeating it."
             );
-            let result = self
+            let result = match self
                 .execute_agent_action(c, &mut f, &step, &pick, &action)
-                .await?;
+                .await
+            {
+                Err(error) if moved < 3 && error.is::<Moved>() => {
+                    // Nothing was sent. Read the window again and choose again.
+                    moved += 1;
+                    actions.remove(&key);
+                    expected = Some((f.window.pid, f.window.id));
+                    self.log(
+                        "observed",
+                        "The window changed first",
+                        "Looking again. Nothing was sent.",
+                        None,
+                        None,
+                        None,
+                    )?;
+                    history.push("The window changed before the last choice was sent, so nothing was sent. Choose again from this window.".into());
+                    continue;
+                }
+                result => result?,
+            };
             if let Some(preview) = result {
                 return Ok(preview);
             }
@@ -769,6 +798,28 @@ impl Run<'_> {
                             && a.label == b.label
                             && a.rect == action.target.rect
                     })
+        } else if verdict == Verdict::Allow
+            && matches!(action.gesture, Gesture::Click)
+            && action.target.is_button_or_link()
+            && !f.source.contains("(partial)")
+            && !latest.source.contains("(partial)")
+            && !guard::private_frame(f)
+            && !guard::private_frame(&latest)
+        {
+            let expected = f.content_identity();
+            if latest.content_identity() != expected {
+                // Replan only a geometry change. A different row, page or field
+                // must not inherit a previous selection.
+                let mut check = latest.clone();
+                if let Some(target) = check.targets.iter_mut().find(|t| t.id == action.target.id) {
+                    target.rect = action.target.rect;
+                    if check.content_identity() == expected {
+                        return Err(Moved.into());
+                    }
+                }
+                bail!("The target moved or the screen changed. I discarded the action.");
+            }
+            true
         } else {
             latest.identity() == f.identity() && (!visual || f.matches_visual(&latest))
         };
@@ -798,7 +849,7 @@ impl Run<'_> {
         pick: &Pick,
     ) -> Result<(bool, Frame)> {
         let start = Instant::now();
-        let original = before.identity();
+        let original = before.content_identity();
         let mut last = None;
         let label = c.k.redactor.display(&action.label());
         for ms in [50, 140, 290, 510, 850, 1350, 2100] {
@@ -806,7 +857,7 @@ impl Run<'_> {
             let after = self
                 .agent_observation(false, Some((before.window.pid, before.window.id)))
                 .await?;
-            let identity = after.identity();
+            let identity = after.content_identity();
             if after.source.contains("(partial)") || identity == original {
                 last = None;
                 continue;

@@ -227,11 +227,14 @@ impl Run<'_> {
             // the length of an approval. The card named the destination and
             // you approved it, so after a review require the same source
             // window, not identical text. An unreviewed launch still requires
-            // identical content. The privacy and injection checks always run.
+            // identical content except elapsed-time spans. The privacy and injection checks always run.
             let same = if reviewed {
                 latest.window.id == before.window.id && latest.window.pid == before.window.pid
             } else {
                 latest.identity() == before.identity()
+                    || (!before.source.contains("(partial)")
+                        && !latest.source.contains("(partial)")
+                        && before.content_identity() == latest.content_identity())
             };
             ensure!(
                 same && !latest.restricted

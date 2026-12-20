@@ -33,6 +33,8 @@ struct Device {
     shortcut_tabs: Option<Mutex<VecDeque<Vec<u64>>>>,
     /// Models a page that updates by itself: every read has different text.
     live: bool,
+    changing_content: bool,
+    slides_from: Option<usize>,
     /// Models another window taking the front from this read onward.
     replaced_from: Option<usize>,
     /// Safari's title stays the same when its private toolbar appears.
@@ -73,7 +75,16 @@ impl DesktopDriver for Device {
     }
     fn observe(&self, pixels: bool) -> Result<Frame> {
         let read = self.observations.fetch_add(1, SeqCst) + 1;
+        if self.slides_from.is_some_and(|from| read >= from) {
+            self.window.moved.store(true, SeqCst);
+        }
         let mut f = self.window.observe(pixels)?;
+        if self.changing_content {
+            f.spans.push(Span {
+                text: format!("Row {read}"),
+                ..Default::default()
+            });
+        }
         if self.shortcut_tabs.is_some() {
             f.window.app = "Google Chrome".into();
         }
@@ -1563,10 +1574,22 @@ async fn approved_launch_survives_a_live_source_window_but_not_a_different_one()
     let e = job.await.unwrap().unwrap_err().to_string();
     assert!(e.contains("The source window changed"), "{e}");
     assert_eq!(lab.launches(), 0);
-    // Without a review nothing was approved, so changed content still stops.
+    // With no review, a clock is fine but changed content still stops.
     let lab = Scenario::new(
         Device {
             live: true,
+            ..Default::default()
+        },
+        vec![launch(), done()],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    assert_eq!(lab.run(GOAL).await.unwrap()["verified"], true);
+    assert_eq!(lab.launches(), 1);
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            changing_content: true,
             ..Default::default()
         },
         vec![launch()],
@@ -1577,6 +1600,57 @@ async fn approved_launch_survives_a_live_source_window_but_not_a_different_one()
     assert!(e.contains("The source window changed"), "{e}");
     assert!(lab.rt.card().is_none());
     assert_eq!(lab.launches(), 0);
+}
+
+#[tokio::test]
+async fn a_window_that_never_stops_changing_can_still_be_used() {
+    // The control disappears after the click, so the click is verified even
+    // though no two reads of this window are ever the same.
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            ..Default::default()
+        },
+        vec![click("Refresh Metrics"), done()],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    let v = lab.run(GOAL).await.unwrap();
+    assert_eq!((lab.clicks(), &v["verified"]), (1, &Value::Bool(true)));
+    // The control stays, so the result is unknown. Say so, and never resend.
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            window: TestWindow {
+                stale: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        vec![click("Refresh Metrics"), click("Refresh Metrics")],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    // Only the clock moved, so this counts as no visible change.
+    let e = lab.run(GOAL).await.unwrap_err().to_string();
+    assert!(e.contains("couldn’t confirm a change"), "{e}");
+    assert_eq!(lab.clicks(), 1);
+}
+
+#[tokio::test]
+async fn a_control_that_slides_away_is_chosen_again_before_anything_is_sent() {
+    let lab = Scenario::new(
+        Device {
+            slides_from: Some(2),
+            ..Default::default()
+        },
+        vec![click("Refresh Metrics"), click("Refresh Metrics"), done()],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    let v = lab.run(GOAL).await.unwrap();
+    assert_eq!((lab.clicks(), &v["verified"]), (1, &Value::Bool(true)));
+    assert_eq!(lab.screens().len(), 3);
 }
 
 #[tokio::test]

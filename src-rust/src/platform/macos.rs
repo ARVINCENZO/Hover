@@ -167,6 +167,15 @@ impl Native {
 
     fn read_window(&self, pixels: bool, display: Option<u32>) -> Result<Frame> {
         let _guard = SCAN.lock().unwrap();
+        self.scan_window(pixels, display, None)
+    }
+
+    fn scan_window(
+        &self,
+        pixels: bool,
+        display: Option<u32>,
+        retry: Option<&WindowInfo>,
+    ) -> Result<Frame> {
         let perms = self.permissions();
         ensure!(
             perms.accessibility || perms.capture,
@@ -179,6 +188,10 @@ impl Native {
             None => top(),
         };
         let win = selected()?;
+        ensure!(
+            retry.is_none_or(|expected| *expected == win),
+            "Front window changed during capture"
+        );
         if private_window(&win)
             || (incognito_shield_enabled()
                 && crate::navigation::is_browser(&win.app)
@@ -290,10 +303,62 @@ impl Native {
         grid(&mut frame);
         annotate(&mut frame);
         frame.index()?;
-        ensure!(selected()? == win, "Front window changed during capture");
+        let end = selected()?;
+        if end != win
+            && retry.is_none()
+            && title_change_only(&win, &end)
+            && !frame.restricted
+            && !frame.source.contains("(partial)")
+            && !private_frame(&frame)
+            && crate::guard::injection_region(&frame).is_none()
+        {
+            // Discard the entire scan. Never combine pixels or controls from two reads.
+            self.release_capture();
+            return self.scan_window(pixels, display, Some(&end));
+        }
+        ensure!(end == win, "Front window changed during capture");
         Ok(frame)
     }
 }
+fn title_change_only(before: &WindowInfo, after: &WindowInfo) -> bool {
+    before.id != 0
+        && before.pid != 0
+        && same_window(before, after)
+        && before.app == after.app
+        && before.bounds == after.bounds
+        && before.title != after.title
+}
+
+#[test]
+fn rescan_only_after_title_change_in_the_same_window() {
+    let before = WindowInfo {
+        id: 3,
+        pid: 1,
+        app: "Browser".into(),
+        title: "Loading".into(),
+        ..Default::default()
+    };
+    let mut end = before.clone();
+    end.title = "Ready".into();
+    assert!(title_change_only(&before, &end));
+    assert!(!title_change_only(
+        &before,
+        &WindowInfo {
+            id: 4,
+            ..end.clone()
+        }
+    ));
+    assert!(!title_change_only(
+        &before,
+        &WindowInfo {
+            pid: 2,
+            ..end.clone()
+        }
+    ));
+    end.bounds.x += 1.;
+    assert!(!title_change_only(&before, &end));
+}
+
 impl DesktopDriver for Native {
     fn release_capture(&self) {
         unsafe { rd_release_capture() }

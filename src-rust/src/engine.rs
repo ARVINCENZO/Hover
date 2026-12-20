@@ -3110,6 +3110,7 @@ impl Run<'_> {
                 };
                 self.tick = Some(Instant::now());
                 let original = f.identity();
+                let content = f.content_identity();
                 ensure!(
                     !f.restricted && !guard::private_window(&f.window),
                     "Protected window excluded"
@@ -3291,7 +3292,15 @@ impl Run<'_> {
                     .observe(matches!(action.target.role.as_str(), "grid" | "ocr"))
                     .await?;
                 ensure!(
-                    original == latest.identity() && guard::injection_region(&latest).is_none(),
+                    (original == latest.identity()
+                        || (verdict == Verdict::Allow
+                            && matches!(action.gesture, Gesture::Click)
+                            && action.target.is_button_or_link()
+                            && !f.source.contains("(partial)")
+                            && !latest.source.contains("(partial)")
+                            && !guard::private_frame(&latest)
+                            && content == latest.content_identity()))
+                        && guard::injection_region(&latest).is_none(),
                     "Screen changed. Discarded the action."
                 );
                 if matches!(action.target.role.as_str(), "grid" | "ocr") {
@@ -3342,9 +3351,8 @@ impl Run<'_> {
                     let after = self
                         .observe_feedback(&latest.window, !last && (c.p.pixels || c.p.thumbnails))
                         .await?;
-                    let identity = after.identity();
-                    if identity == original || (watch_button && after.source.contains("(partial)"))
-                    {
+                    let identity = after.content_identity();
+                    if identity == content || (watch_button && after.source.contains("(partial)")) {
                         previous_scan = None;
                         continue;
                     }
@@ -3391,7 +3399,7 @@ impl Run<'_> {
                         // revert or navigation. Never replay input to resolve ambiguity.
                         let current = self.observe_feedback(&latest.window, false).await?;
                         verified = !current.source.contains("(partial)")
-                            && (current.identity() == after.identity()
+                            && (current.content_identity() == after.content_identity()
                                 || f.lost_target(&current, &action.target));
                     }
                     f.clocks.feedback += elapsed(begin);
