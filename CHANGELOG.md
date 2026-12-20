@@ -10,10 +10,13 @@ All notable changes to Hover are documented here.
 - The Wayland widget model and voice menus and console model picker support keyboard navigation and open below their controls.
 - The UI audit supports AUDIT_THEME=light, dark, omarchy-dark, omarchy-light or omarchy-low and measures Oklab text colours in sRGB.
 
+### Local models and proxy setup
+- Added the CLI proxy preset, credential-free server discovery and first-launch selection for a configured local server. Local keys still require a successful test each session. Codex and Claude CLIs can inherit proxy addresses without embedded credentials. See [model server setup](INTEGRATIONS.md#connect-a-model-server).
+
 ### Linux desktop control on Hyprland
-- A Linux adapter reads the focused window over AT-SPI2, captures it with `grim`, and clicks, types, scrolls, drags and sends shortcuts through Wayland's virtual pointer and keyboard protocols. Hyprland's IPC supplies window positions, focus, the cursor and covering windows.
-- Takeover pauses on outside cursor movement, input bursts and any key from another keyboard, and a double Escape stops a task on Hyprland 0.55 and later. Control stays disabled whenever stop monitoring is unavailable.
-- Every input first proves the stop listener is live, arming it again after idle and failing closed if that fails. Hover stamps its own key presses so a delayed or lost synthetic key can never absorb a physical one. An AT-SPI read failure, an unreachable node or a truncated child list protects the frame. Each press re-checks its target first. See [What a real adapter needs](docs/LINUX.md#what-a-real-adapter-needs).
+- Start with `HOVER_HYPRLAND_CONTROL=1 npm run dev` to try the preview. Floating widgets keep their top centre on resize when Hover can confirm the window and size.
+- The adapter reads controls through AT-SPI2, uses Wayland virtual input and supports optional window images with `grim`. It checks for a live stop listener, rechecks the target before each press and blocks input and images for incomplete scans or visible password fields.
+- The contributor tested synthetic takeover in a nested session. Physical takeover and the complete app workflow still need testing. See [setup and limitations](docs/LINUX.md).
 - Other compositors and X11 report desktop control as unavailable with the next step in `reflexdesk doctor`, which now also prints the compositor, its protocols and the accessibility switch.
 - `examples/linux_check.rs` and `scripts/linux-fixture-window.py` check the adapter against a GTK fixture. See `docs/LINUX.md`.
 

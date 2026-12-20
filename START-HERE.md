@@ -23,7 +23,7 @@ Hover runs on your computer, floats above your apps, lets you bring your own AI 
 
 - **macOS 14 or later** is the primary tested platform for desktop control, clicking, typing, and voice.
 - **Windows 10 and 11** remain **experimental**. CI checks builds and launch. A [contributor reported](https://github.com/promptadvisers/hover/pull/7) a successful click in a dedicated test window.
-- **Linux** is a **preview**. Desktop control works on Hyprland only (when stop monitoring is available) and has been checked against a fixture window, not yet by a person using the app. See [docs/LINUX.md](docs/LINUX.md).
+- **Linux** is a **preview**. On Hyprland, start with `HOVER_HYPRLAND_CONTROL=1 npm run dev` to opt into desktop control. Only fixture tests are available so far. See [docs/LINUX.md](docs/LINUX.md).
 - **Hover itself is 100% free and MIT licensed.** Third-party APIs and voice services (Google AI Studio, Fish Audio, Firecrawl, OpenAI, Anthropic) have their own pricing and terms. You can run Hover offline for text tasks using **Local (Ollama or LM Studio)** with **Device only** enabled.
 
 ## Fastest path to your first working command (5 to 10 minutes)
@@ -67,7 +67,7 @@ Open **Console > Connections > Execution** and pick one route:
 
 ### Step 4: Grant macOS permissions and run your first command
 
-1. Press **Option + Space** on macOS (or **Ctrl + Alt + Space** on Windows/Linux). If Raycast or Alfred owns Option + Space, launch with `HOVER_SHORTCUT="Ctrl+Shift+H" npm run dev`.
+1. Press **Option + Space** on macOS (or **Ctrl + Alt + Space** on Windows or Linux with X11). On Wayland, [bind a compositor shortcut](docs/LINUX.md#wayland-shortcuts). If Raycast or Alfred owns Option + Space, launch with `HOVER_SHORTCUT="Ctrl+Shift+H" npm run dev`.
 2. Type **Open Notes** and press Return.
 3. For clicking and typing inside apps on macOS, open **Desktop setup** from the mode menu and enable **Accessibility** and **Input Monitoring** (plus **Screen Recording** for screenshots and **Microphone** for voice).
 4. When running via `npm run dev`, macOS attaches permissions to the terminal app that launched Hover. Building a signed local bundle (`python3 scripts/macos-signing.py init` then `scripts/build-macos-app.sh`) gives Hover.app its own stable identity across rebuilds.

@@ -2,7 +2,7 @@
 //! Linux only. Run it inside a nested or spare Hyprland session so the
 //! pointer and focus it moves are not the ones you are using:
 //!
-//!   HOVER_HYPRLAND_CONTROL=1 HOVER_DATA_DIR=/tmp/hover-linux cargo run --example linux_check -- scripts/linux-fixture-window.py
+//!   HOVER_DATA_DIR="$(mktemp -d)" HOVER_HYPRLAND_CONTROL=1 cargo run --locked --manifest-path src-rust/Cargo.toml --example linux_check -- scripts/linux-fixture-window.py
 //!
 //! It reads the fixture's controls, clicks, double-clicks, types Unicode text
 //! and submits it, sends a shortcut, scrolls, and then proves the safety
