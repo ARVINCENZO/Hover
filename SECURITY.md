@@ -20,7 +20,7 @@ Hover controls desktop UI, captures screenshots when enabled, connects to cloud 
    - Protected targets, password managers, password fields, and suspected prompt-injection regions are always blocked locally regardless of model output.
    - **Incognito shield (on by default in Connections > Desktop access)** avoids reading text, controls, URLs, OCR, or screenshots from Incognito, InPrivate, and Private Browsing windows (detecting both window titles and browser toolbar chrome when titles omit "Incognito" or "Private").
    - **Safety mode** requires explicit, single-action, time-bounded (45-second) local approval for sensitive applications, external effects, purchases, sends, deletions, and external client requests (and for link clicks/typing when Decision 2 is disabled).
-   - **YOLO mode** skips approval cards only for your own local typed and spoken requests. External MCP clients still require local approval in both Safety and YOLO modes, and protected targets, injection detection, and stale-window checks always remain active.
+   - **YOLO mode** skips approval cards only for your own local typed and spoken requests. External MCP clients still require local approval in both Safety and YOLO modes, and protected targets, injection detection, and stale-window checks always remain active. The one exception is opt-in and off by default: with **Skip routine approvals in YOLO** on (**Connections > Integrations**), a routine client step in YOLO mode runs without a card. A client never receives the local YOLO bypass, so every other review and block still applies to it.
 
 2. **Hardware Takeover and Kill Switch**
    - Moving the pointer or typing physically during desktop control pauses execution immediately.

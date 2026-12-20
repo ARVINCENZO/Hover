@@ -321,6 +321,21 @@ fn is_search_field(t: &Target) -> bool {
             .contains(&label.as_str()))
 }
 pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: bool) -> Verdict {
+    judge_with(f, s, p, mode, origin, after, false)
+}
+/// `client_yolo` is the saved opt-in that lets a routine step from a connected
+/// client run in YOLO mode without a card. It removes only the blanket
+/// "Request from a connected client" review. A client never gets the local
+/// YOLO bypass, so every other block and review below still applies to it.
+pub fn judge_with(
+    f: &Frame,
+    s: &Step,
+    p: &Pick,
+    mode: Mode,
+    origin: Origin,
+    after: bool,
+    client_yolo: bool,
+) -> Verdict {
     use Verdict::*;
     if f.restricted || private_frame(f) {
         return Block("Private window".into());
@@ -390,7 +405,7 @@ pub fn judge(f: &Frame, s: &Step, p: &Pick, mode: Mode, origin: Origin, after: b
     if danger(&local) || danger(&s.goal) || s.text.as_deref().is_some_and(danger) {
         return Confirm("Money, access, data or an external change".into());
     }
-    if origin == Origin::Mcp {
+    if origin == Origin::Mcp && !(client_yolo && mode == Mode::Yolo) {
         return Confirm("Request from a connected client".into());
     }
     if f.source.contains("(partial)") {

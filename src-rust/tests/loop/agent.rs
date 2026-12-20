@@ -1371,6 +1371,62 @@ async fn yolo_never_approves_for_connected_clients_or_opens_private_apps() {
 }
 
 #[tokio::test]
+async fn client_yolo_opt_in_skips_only_the_routine_client_card() {
+    let opted = || {
+        Scenario::new(
+            Device::default(),
+            vec![],
+            Prefs {
+                client_yolo: true,
+                ..screen()
+            },
+        )
+    };
+    // YOLO with the opt-in: a routine launch runs without a card.
+    let lab = opted();
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    let v = tokio::time::timeout(
+        Duration::from_secs(3),
+        lab.start("Open Safari", Origin::Mcp),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
+    assert_eq!(v["verified"], true);
+    assert!(lab.rt.card().is_none());
+    assert_eq!(lab.launches(), 1);
+    // Safety mode with the opt-in: the client is still reviewed.
+    let lab = opted();
+    let job = lab.start("Open Safari", Origin::Mcp);
+    let review = lab.review().await;
+    assert_eq!(review.reason, "Request from a connected client");
+    lab.rt.respond(&review.nonce, false).unwrap();
+    assert!(job.await.unwrap().is_err());
+    assert_eq!(lab.launches(), 0);
+    // YOLO with the opt-in: a sensitive app still asks.
+    let lab = opted();
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    let job = lab.start("Open Terminal", Origin::Mcp);
+    let review = lab.review().await;
+    assert_eq!(review.reason, "Sensitive application");
+    lab.rt.respond(&review.nonce, false).unwrap();
+    assert!(job.await.unwrap().is_err());
+    assert_eq!(lab.launches(), 0);
+    // And a private app or a credential in the destination is still refused.
+    for goal in ["Open 1Password", "Open https://example.org/?token=12345"] {
+        let lab = opted();
+        lab.rt.select_mode(Mode::Yolo, false).unwrap();
+        assert!(
+            lab.start(goal, Origin::Mcp).await.unwrap().is_err(),
+            "{goal}"
+        );
+        assert!(lab.rt.card().is_none());
+        assert_eq!(lab.launches(), 0);
+    }
+}
+
+#[tokio::test]
 async fn yolo_planner_validates_the_target_and_executes_each_step_once() {
     let lab = Scenario::steps(
         TestWindow {

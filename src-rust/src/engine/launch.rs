@@ -77,13 +77,14 @@ impl Run<'_> {
             model: if explicit { "local" } else { "planner" }.into(),
         };
         let start = Instant::now();
-        let mut verdict = guard::judge(
+        let mut verdict = guard::judge_with(
             origin_frame.unwrap_or(&frame),
             &step,
             &pick,
             self.mode,
             self.origin,
             false,
+            c.p.client_yolo,
         );
         if verdict == Verdict::Allow
             && !self.mode.bypasses_review(self.origin)

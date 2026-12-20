@@ -782,7 +782,15 @@ impl Run<'_> {
         let mut review = None;
         for url in &urls {
             let step = navigation::Navigation::web(url, None).step();
-            match guard::judge(&frame, &step, &pick, self.mode, self.origin, false) {
+            match guard::judge_with(
+                &frame,
+                &step,
+                &pick,
+                self.mode,
+                self.origin,
+                false,
+                c.p.client_yolo,
+            ) {
                 Verdict::Allow => {}
                 Verdict::Confirm(reason) => review = Some(reason),
                 Verdict::Block(reason) => bail!("{reason}"),

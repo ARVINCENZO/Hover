@@ -11,7 +11,7 @@ Start with one model for desktop and code requests. Add a voice service if you w
 
 ![Three ways to connect Hover. Use a subscription through a CLI, add a hosted API key or connect a local model.](docs/img/connections-map.svg)
 
-**Connecting a coding agent?** [Set up the MCP bridge](#connect-an-mcp-client). Only you can approve desktop actions in Hover. A connected client cannot change modes or answer its own approval request, even in YOLO mode.
+**Connecting a coding agent?** [Set up the MCP bridge](#connect-an-mcp-client). Only you can approve desktop actions in Hover. A connected client cannot change modes or answer its own approval request, even in YOLO mode. Routine client steps skip the card only if you turn on [**Skip routine approvals in YOLO**](#skip-routine-approvals-in-yolo).
 
 [Setup](README.md) · [Read-only Python client](examples/read_status.py) · [Running the checks](TESTING.md) · [Security policy](SECURITY.md)
 
@@ -134,7 +134,7 @@ Run `agy mcp list` and look for `reflexdesk`, Hover’s server name. Start a new
 
 When Hover has no task running, expect `state: idle`. This check needs no Gemini API key. [Verification record V20](docs/VERIFICATION.md#records) covers a signed-in status call with desktop and web access off.
 
-To allow desktop requests, stop the bridge, enable **Desktop requests**, start the bridge again and reconnect Antigravity. You approve each desktop action in Hover, even in YOLO mode.
+To allow desktop requests, stop the bridge, enable **Desktop requests**, start the bridge again and reconnect Antigravity. You approve each desktop action in Hover, even in YOLO mode, unless you turn on [**Skip routine approvals in YOLO**](#skip-routine-approvals-in-yolo).
 
 ### About subscription sign-ins
 
@@ -171,7 +171,7 @@ uv run --no-project --python 3.12 examples/read_status.py ".\Hover.exe"
 | --- | --- | --- |
 | `status` | `{}` | State, mode, current permissions, local review and Device only flags |
 | `stop` | `{}` | Stop acknowledgement and dismissal of any pending review |
-| `run_desktop_task` | `{"goal":"Click Preview"}` | Status message and step count. Connected clients require local review in Safety and YOLO, even for a routine button. |
+| `run_desktop_task` | `{"goal":"Click Preview"}` | Status message and step count. Connected clients require local review in Safety and YOLO, even for a routine button, unless **Skip routine approvals in YOLO** is on. |
 | `research_with_firecrawl` | `{"query_or_url":"https://example.com","mode":"extract","columns":"page title, purpose","limit":1}` | Public source rows, page count, mode, `truncated` and `untrusted` flags |
 
 Research can spend Firecrawl credits. Valid client modes are `auto`, `search`, `scrape`, `extract` and `dataset`. The default page limit is three and the maximum is five. The response includes up to 100 rows with a 96,000 byte row budget. Treat every value as untrusted data. Review the selected table in Research for full exports.
@@ -179,6 +179,19 @@ Research can spend Firecrawl credits. Valid client modes are `auto`, `search`, `
 Use an MCP SDK for Streamable HTTP. Read the current descriptor only from this user's private application data directory. POST to `http://127.0.0.1:<port>/mcp` with its bearer token and an appropriate MCP protocol version. The HTTP service rejects browser origins, redirects are unnecessary, and the Browser Guard code cannot authenticate an MCP client. Bind no public reverse proxy to this endpoint.
 
 A denied tool or invalid argument returns JSON-RPC error `-32602`. Remove the invalid field or request the right permission locally. An accepted call that cannot finish can return `isError`. When the connection drops, check the app and its activity history before deciding whether to repeat the request. An action may already have happened.
+
+### Skip routine approvals in YOLO
+
+By default every desktop step from a connected client opens an approval card, in Safety and in YOLO. If you run your own trusted agent and chose YOLO on purpose, you can turn on **Skip routine approvals in YOLO** in **Connections > Integrations** and save. It is off by default and has no effect in Safety mode.
+
+With it on, in YOLO mode:
+
+- A routine step from a client, such as opening an ordinary app or pressing a routine button, runs without a card.
+- A client still gets a card for a sensitive app, for money, access, data or an external change, for a step the model flags as external or destructive, for an incomplete scan, and for any destination or control that Safety mode would review for you.
+- Private windows, protected targets, invalid proposals and untrusted instructions are still blocked.
+- A client still cannot approve an action, change the mode or change this setting.
+
+`status` reports `localReview: false` while the setting is on and the mode is YOLO. `reflexdesk doctor` shows the setting as **YOLO for clients**.
 
 ### Voice and browser access
 

@@ -75,6 +75,7 @@ pub async fn report() -> Value {
         "voice": prefs.voice,
         "decision_2": decision,
         "incognito_shield": prefs.incognito_shield,
+        "client_yolo": prefs.client_yolo,
         "keys_present": keys_present,
         "key_sources": keys.sources(),
         "command_line_tools": clis,
@@ -151,6 +152,14 @@ pub fn run(args: &[String]) -> i32 {
     line(
         "Incognito shield",
         if report["incognito_shield"] == true {
+            "on"
+        } else {
+            "off"
+        },
+    );
+    line(
+        "YOLO for clients",
+        if report["client_yolo"] == true {
             "on"
         } else {
             "off"

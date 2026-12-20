@@ -5,6 +5,7 @@ export const bridgeForm = () => `<div class="group" id="client-access">
   <div class="panel-head"><h2>Local bridge</h2><span class="hint" id="bridge-status" role="status">Off</span></div>
   <p class="hint">Connect trusted local MCP clients and Browser Guard for this session. Clients can check status and stop work. Change access while the bridge is off.</p>
   ${sw('client-desktop', 'Desktop requests', 'In Safety mode, you approve each client input. Clients cannot approve actions or read saved memories.')}
+  ${sw('client_yolo', 'Skip routine approvals in YOLO', 'Off by default. In YOLO mode, routine client steps run without a card. Sensitive apps, payments, sends, deletions and access changes still ask. Private windows and untrusted instructions stay blocked.')}
   ${sw('client-research', 'Public web research', 'Allow Firecrawl queries of up to five pages each. Uses your credits and returns public results to the client.')}
   <div class="button-row"><button type="button" class="soft" data-action="link" id="bridge-button">Start bridge</button><button type="button" class="quiet" data-action="config">${icon('plugs-connected')} Connect an MCP client</button></div>
   <div id="pairing" hidden><label>Browser Guard pairing code<input id="pair" type="password" readonly autocomplete="off"></label><button type="button" class="quiet" data-action="reveal">Show code</button></div>

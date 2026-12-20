@@ -694,7 +694,7 @@ impl Run<'_> {
     ) -> Result<Option<Value>> {
         let engine = self.engine;
         let start = Instant::now();
-        let verdict = guard::judge(f, s, pick, self.mode, self.origin, false);
+        let verdict = guard::judge_with(f, s, pick, self.mode, self.origin, false, c.p.client_yolo);
         let rect = action.target.rect;
         let title = c.k.redactor.display(&action.label());
         f.clocks.safety = elapsed(start);
