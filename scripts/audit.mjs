@@ -16,11 +16,13 @@ const faults = [],
   checks = []
 const only = process.env.ENGINE
 const local = 'http://127.0.0.1:17773/'
-const fixtures = (theme = 'light') => {
+const fixtures = (opts = 'light') => {
+  const { theme = 'light', wayland = false } = typeof opts === 'string' ? { theme: opts } : opts || {}
   const surface = new URLSearchParams(location.search).get('surface')
   const callbacks = [],
     listeners = []
   const state = {
+    wayland: !!wayland,
     prefs: {
       vessel: 'codex',
       local_only: false,
@@ -481,7 +483,8 @@ const run = async (engine) => {
             const top = document.elementFromPoint(x, y)
             if (
               !top ||
-              (top.closest('.save-bar,#notice,.app-head') && !el.closest('.save-bar,#notice,.app-head'))
+              (top.closest('.save-bar,#notice,.app-head,.choice-menu') &&
+                !el.closest('.save-bar,#notice,.app-head,.choice-menu'))
             )
               continue
             if (el.closest('#scroll') && !top.closest('#scroll') && !modal) continue
@@ -556,6 +559,8 @@ const run = async (engine) => {
       await page.waitForSelector('body[data-ready]', { state: 'attached' })
       await snap(surface)
       if (surface === 'console') {
+        assert.equal(await page.locator('[role="combobox"]').count(), 0)
+        assert.equal(await page.locator('.choice-menu').count(), 0)
         await page.emulateMedia({ reducedMotion: 'reduce' })
         assert.equal(
           await page
@@ -1447,6 +1452,8 @@ const run = async (engine) => {
         }
         checks.push(name + ' console switching, replay, export, studio, memory, workspace, secure text')
       } else if (surface === 'widget') {
+        assert.equal(await page.locator('[role="combobox"]').count(), 0)
+        assert.equal(await page.locator('.choice-menu').count(), 0)
         const size = (width, height) => page.setViewportSize({ width, height })
         const bar = async () => {
           await size(424, 52)
@@ -2146,6 +2153,283 @@ const run = async (engine) => {
       }
       await page.close()
     }
+    const auditWaylandSelects = async (theme) => {
+      const tabKey = name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+      const mount = async (surface, width, height) => {
+        const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+        page.setDefaultTimeout(6500)
+        page.on('pageerror', (e) => faults.push([name, 'wayland-' + surface, 'script', e.message, e.stack]))
+        page.on('console', (m) => {
+          if (m.type() === 'error') faults.push([name, 'wayland-' + surface, 'console', m.text().slice(0, 260)])
+        })
+        await page.route('**/*', (route) => {
+          const u = route.request().url()
+          if (!u.startsWith(local)) return route.abort()
+          const file = new URL(u).pathname.slice(1)
+          if (!/^[a-zA-Z0-9.-]+$/.test(file)) return route.abort()
+          return route.fulfill({
+            path: resolve('dist', file),
+            contentType: {
+              '.js': 'text/javascript',
+              '.html': 'text/html',
+              '.css': 'text/css',
+              '.woff2': 'font/woff2',
+              '.svg': 'image/svg+xml',
+            }[extname(file)],
+          })
+        })
+        await page.addInitScript(() => {
+          const counts = { document: 0, window: 0 }
+          const origAdd = EventTarget.prototype.addEventListener
+          const origRemove = EventTarget.prototype.removeEventListener
+          const track = (target, delta) => {
+            if (target === document) counts.document += delta
+            else if (target === window) counts.window += delta
+          }
+          EventTarget.prototype.addEventListener = function (type, listener, options) {
+            track(this, 1)
+            return origAdd.call(this, type, listener, options)
+          }
+          EventTarget.prototype.removeEventListener = function (type, listener, options) {
+            track(this, -1)
+            return origRemove.call(this, type, listener, options)
+          }
+          window.__listenerCounts = () => ({ ...counts })
+        })
+        await page.addInitScript({ path: axeSource })
+        await page.addInitScript(fixtures, { theme, wayland: true })
+        await page.goto(local + 'index.html?surface=' + surface)
+        await page.waitForSelector('body[data-ready]', { state: 'attached' })
+        const snapWayland = async (label) => {
+          await page.evaluate(async () => {
+            await document.fonts.ready
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+          })
+          const accessibility = await page.evaluate(async () => {
+            const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+            const { violations, incomplete } = await window.axe.run(document, {
+              runOnly: { type: 'tag', values: tags },
+              resultTypes: ['violations', 'incomplete'],
+            })
+            return {
+              version: window.axe.version,
+              issues: violations.map((r) => ({ rule: r.id, selectors: r.nodes.map((n) => n.target[0]) })),
+              manual: incomplete.map((r) => r.id).sort(),
+            }
+          })
+          if (measureContrast) {
+            const sample = await sampleContrast(page)
+            contrastRows.push({ name, surface: 'wayland-' + surface, label, ...sample })
+            if (sample.issues.length) faults.push([name, label, 'contrast', sample.issues.slice(0, 5)])
+          }
+          results.push({ name, surface: 'wayland-' + surface, label, controls: 0, accessibility })
+          if (accessibility.issues.length) faults.push(results.at(-1))
+          await page.screenshot({
+            path: join(out, name + '-' + label + '.png'),
+            omitBackground: true,
+            animations: 'disabled',
+          })
+        }
+        return { page, snapWayland }
+      }
+
+      if (!process.env.AUDIT_SURFACE || process.env.AUDIT_SURFACE === 'widget') {
+        const { page, snapWayland } = await mount('widget', 472, 130)
+        try {
+          await page.locator('[data-action="keep-drive"]').click()
+          await page.setViewportSize({ width: 424, height: 52 })
+          await page.waitForSelector('.instrument.bar:not(.first-use)')
+          await page.locator('[data-action="controls"]').click()
+          await page.setViewportSize({ width: 472, height: 232 })
+          await page.waitForSelector('.instrument.options')
+
+          // Strictly scoped: only #widget-planner and #widget-voice are enhanced.
+          assert.equal(await page.locator('[role="combobox"]').count(), 2)
+          assert.equal(await page.locator('#chat-picker').evaluate((el) => el.hidden), false)
+          const plannerCombo = page.locator('#widget-planner-combobox')
+          const voiceCombo = page.locator('#widget-voice-combobox')
+          const plannerList = page.locator('#widget-planner-listbox')
+          assert.equal(await plannerCombo.getAttribute('aria-haspopup'), 'listbox')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await plannerCombo.getAttribute('aria-controls'), 'widget-planner-listbox')
+          assert.equal(await plannerCombo.getAttribute('aria-activedescendant'), null)
+          assert.match(await plannerCombo.ariaSnapshot(), /combobox "Execution model": Codex/)
+
+          const baseline = await page.evaluate(() => window.__listenerCounts())
+          await plannerCombo.click()
+          await page.waitForFunction(() =>
+            lab.calls.some((c) => c.op === 'resize_widget' && c.data.view === 'controls' && c.data.height > 232),
+          )
+          const grownHeight = await page.evaluate(
+            () => lab.calls.filter((c) => c.op === 'resize_widget').at(-1).data.height,
+          )
+          assert(grownHeight > 232 && grownHeight <= 520)
+          await page.setViewportSize({ width: 472, height: grownHeight })
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'true')
+          assert.equal(await plannerList.isVisible(), true)
+          assert.match(await plannerCombo.ariaSnapshot(), /combobox "Execution model" \[expanded\]/)
+          assert.match(await plannerList.ariaSnapshot(), /listbox "Execution model"/)
+          assert.match(await plannerList.ariaSnapshot(), /option "Codex · ChatGPT" \[selected\]/)
+
+          // Verify strictly downward placement inside viewport.
+          const geom = await page.evaluate(() => {
+            const t = document.querySelector('#widget-planner-combobox').getBoundingClientRect()
+            const m = document.querySelector('#widget-planner-listbox').getBoundingClientRect()
+            return {
+              triggerBottom: t.bottom,
+              menuTop: m.top,
+              menuBottom: m.bottom,
+              menuLeft: m.left,
+              menuRight: m.right,
+              direction: document.querySelector('#widget-planner-listbox').dataset.direction,
+              vw: window.innerWidth,
+              vh: window.innerHeight,
+            }
+          })
+          assert.equal(geom.direction, 'down')
+          assert(geom.menuTop >= geom.triggerBottom)
+          assert(geom.menuBottom <= geom.vh + 1)
+          assert(geom.menuLeft >= 0 && geom.menuRight <= geom.vw + 1)
+
+          await snapWayland('wayland-widget-' + theme)
+
+          // Keyboard nav: ArrowDown, End, Home, typeahead 'c', Escape keeps controls open & focus on trigger.
+          const initialDesc = await plannerCombo.getAttribute('aria-activedescendant')
+          assert(initialDesc && initialDesc.startsWith('widget-planner-listbox-opt-'))
+          await page.keyboard.press('ArrowDown')
+          const nextDesc = await plannerCombo.getAttribute('aria-activedescendant')
+          assert.notEqual(nextDesc, initialDesc)
+          await page.keyboard.press('End')
+          const endDesc = await plannerCombo.getAttribute('aria-activedescendant')
+          await page.keyboard.press('Home')
+          const homeDesc = await plannerCombo.getAttribute('aria-activedescendant')
+          assert.notEqual(endDesc, homeDesc)
+          await page.keyboard.press('Escape')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await plannerCombo.getAttribute('aria-activedescendant'), null)
+          assert.equal(await page.evaluate(() => document.activeElement?.id), 'widget-planner-combobox')
+          assert.equal(await page.locator('.instrument.options').isVisible(), true)
+          assert.equal(await page.inputValue('#widget-planner'), 'codex')
+          // All transient document/window listeners detached on close.
+          assert.deepEqual(await page.evaluate(() => window.__listenerCounts()), baseline)
+
+          // Second Escape while closed bubbles to app.js and closes controls view back to bar.
+          await page.keyboard.press('Escape')
+          await page.waitForSelector('.instrument.bar:not(.options)')
+
+          // Reopen controls, commit via Enter on planner and Space on voice, and verify Tab moves focus cleanly.
+          await page.locator('[data-action="controls"]').click()
+          await page.setViewportSize({ width: 472, height: 232 })
+          await plannerCombo.focus()
+          await page.keyboard.press('Enter')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'true')
+          await page.keyboard.press('ArrowDown')
+          await page.keyboard.press('Enter')
+          await page.waitForFunction(() => lab.state.prefs.vessel === 'claude')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await page.evaluate(() => document.activeElement?.id), 'widget-planner-combobox')
+          assert.match(await plannerCombo.innerText(), /Claude/)
+
+          await voiceCombo.focus()
+          await page.keyboard.press('Space')
+          assert.equal(await voiceCombo.getAttribute('aria-expanded'), 'true')
+          await page.keyboard.press('End')
+          await page.keyboard.press('Space')
+          await page.waitForFunction(() => lab.state.prefs.voice === 'text')
+          assert.equal(await voiceCombo.getAttribute('aria-expanded'), 'false')
+          assert.match(await voiceCombo.innerText(), /Text only/)
+
+          // Tab from an open combobox closes it without trapping focus or changing value.
+          await plannerCombo.focus()
+          await page.keyboard.press('ArrowDown')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'true')
+          await page.keyboard.press(tabKey)
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await page.evaluate(() => document.activeElement?.id), 'widget-voice-combobox')
+          assert.equal(await page.inputValue('#widget-planner'), 'claude')
+
+          // Clicking outside an open menu closes it without blocking the target button.
+          await plannerCombo.click()
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'true')
+          await page.locator('[data-mode="yolo"]').click()
+          await page.waitForFunction(() => lab.state.mode === 'yolo')
+          assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
+          assert.deepEqual(await page.evaluate(() => window.__listenerCounts()), baseline)
+        } finally {
+          await page.close()
+        }
+      }
+
+      if (!process.env.AUDIT_SURFACE || process.env.AUDIT_SURFACE === 'console') {
+        const { page, snapWayland } = await mount('console', 1220, 806)
+        try {
+          // Strictly scoped: only #vessel is enhanced on console.
+          assert.equal(await page.locator('[role="combobox"]').count(), 1)
+          assert.equal(await page.locator('#chat-picker').evaluate((el) => el.hidden), false)
+          const vesselCombo = page.locator('#vessel-combobox')
+          const vesselList = page.locator('#vessel-listbox')
+          assert.equal(await vesselCombo.getAttribute('aria-haspopup'), 'listbox')
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await vesselCombo.getAttribute('aria-controls'), 'vessel-listbox')
+          assert.match(await vesselCombo.ariaSnapshot(), /combobox "Active execution model": Codex/)
+
+          const baseline = await page.evaluate(() => window.__listenerCounts())
+          await vesselCombo.click()
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'true')
+          assert.equal(await vesselList.isVisible(), true)
+          assert.match(await vesselCombo.ariaSnapshot(), /combobox "Active execution model" \[expanded\]/)
+          assert.match(await vesselList.ariaSnapshot(), /listbox "Active execution model"/)
+
+          const geom = await page.evaluate(() => {
+            const t = document.querySelector('#vessel-combobox').getBoundingClientRect()
+            const m = document.querySelector('#vessel-listbox').getBoundingClientRect()
+            return {
+              triggerBottom: t.bottom,
+              menuTop: m.top,
+              menuBottom: m.bottom,
+              direction: document.querySelector('#vessel-listbox').dataset.direction,
+              vh: window.innerHeight,
+            }
+          })
+          assert.equal(geom.direction, 'down')
+          assert(geom.menuTop >= geom.triggerBottom)
+          assert(geom.menuBottom <= geom.vh + 1)
+
+          await snapWayland('wayland-console-' + theme)
+
+          // Keyboard commit + Escape + Tab + outside click non-interference.
+          await page.keyboard.press('ArrowDown')
+          await page.keyboard.press('Enter')
+          await page.waitForFunction(() => lab.state.prefs.vessel === 'claude')
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await page.evaluate(() => document.activeElement?.id), 'vessel-combobox')
+          assert.match(await vesselCombo.innerText(), /Claude/)
+          assert.deepEqual(await page.evaluate(() => window.__listenerCounts()), baseline)
+
+          await page.keyboard.press('ArrowDown')
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'true')
+          await page.keyboard.press(tabKey)
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await page.evaluate(() => document.activeElement?.className.includes('reflex-link')), true)
+
+          // Outside click onto Research tab closes listbox and navigates in one click; #research-mode stays native.
+          await vesselCombo.click()
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'true')
+          await page.locator('nav [data-tab="research"]').click()
+          assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'false')
+          assert.equal(await page.locator('#research-mode').isVisible(), true)
+          assert.equal(await page.locator('#research-mode').evaluate((el) => el.hidden), false)
+          await page.selectOption('#research-mode', 'scrape')
+          assert.equal(await page.inputValue('#research-mode'), 'scrape')
+          assert.deepEqual(await page.evaluate(() => window.__listenerCounts()), baseline)
+        } finally {
+          await page.close()
+        }
+      }
+      checks.push(name + ' wayland scoped comboboxes (' + theme + ')')
+    }
+    const waylandThemes = process.env.AUDIT_THEME ? [process.env.AUDIT_THEME] : ['light', 'dark']
+    for (const theme of waylandThemes) await auditWaylandSelects(theme)
   } finally {
     await browser.close()
   }

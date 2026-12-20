@@ -4892,3 +4892,138 @@ body.live #session[data-view='voice'] .talk .mic:hover:not(:disabled) {
   .voice-tools-empty .tool-orbit { display: none; }
   #voice-tool-list { max-height: 40vh; flex-basis: auto; }
 }
+.choice > .ico {
+  transition: transform 0.14s var(--ease);
+}
+.choice.choice-open > .ico {
+  transform: rotate(180deg);
+}
+.choice .choice-trigger {
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 32px 10px 12px;
+  border: 1px solid var(--line-hi);
+  border-radius: 9px;
+  background: var(--theme-background);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 410;
+  text-align: left;
+}
+.choice .choice-trigger:active:not(:disabled) {
+  filter: none;
+}
+.choice .choice-trigger .choice-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bare .choice-trigger {
+  width: auto;
+  background: none;
+  font-size: 13px;
+  font-weight: 520;
+  border: 0;
+  padding: 7px 22px 7px 0;
+  box-shadow: none !important;
+  border-radius: 5px;
+}
+.bare .choice-trigger:focus-visible {
+  outline: 1px solid var(--accent-low);
+  outline-offset: 2px;
+}
+.model-line .choice .choice-trigger {
+  padding: 18px 28px 3px 10px;
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  font: 530 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: color-mix(in oklab, var(--theme-accent) 15%, color-mix(in oklab, var(--theme-foreground) 96%, var(--theme-background)));
+  background: color-mix(in oklab, var(--theme-background) 47.8%, transparent);
+  border: 1px solid color-mix(in oklab, color-mix(in oklab, var(--theme-accent) 27%, color-mix(in oklab, var(--theme-foreground) 89%, var(--theme-background))) 7.8%, transparent);
+  border-radius: 12px;
+}
+.model-line .choice .choice-trigger:hover:not(:disabled) {
+  color: color-mix(in oklab, var(--theme-accent) 18%, var(--theme-foreground));
+  background: var(--theme-background);
+}
+.model-line .choice .choice-trigger:disabled {
+  opacity: 1;
+  color: color-mix(in oklab, var(--theme-accent) 10%, color-mix(in oklab, var(--theme-foreground) 66%, var(--theme-background)));
+  cursor: default;
+}
+.choice.choice-open > .choice-trigger {
+  border-color: color-mix(in oklab, var(--theme-accent) 61.6%, transparent);
+  background: var(--theme-background);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--theme-accent) 10%, transparent);
+}
+.bare.choice-open > .choice-trigger {
+  background: none;
+}
+.choice-menu {
+  position: fixed;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--theme-background);
+  border: 1px solid var(--line-hi);
+  border-radius: 12px;
+  box-shadow:
+    0 12px 28px color-mix(in oklab, var(--theme-shadow) 20%, transparent),
+    0 2px 6px color-mix(in oklab, var(--theme-shadow) 10%, transparent);
+  color: var(--ink);
+}
+.choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 460;
+  line-height: 1.3;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+}
+.choice-option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice-option > .ico {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.choice-option[aria-disabled='true'] {
+  opacity: 0.46;
+  cursor: default;
+}
+.choice-option.active,
+.choice-option:hover:not([aria-disabled='true']) {
+  background: var(--raised);
+  color: var(--theme-foreground);
+}
+.choice-option[aria-selected='true'] {
+  font-weight: 570;
+  color: var(--theme-foreground);
+}
+.choice-option[aria-selected='true'].active,
+.choice-option[aria-selected='true']:hover:not([aria-disabled='true']) {
+  background: color-mix(in oklab, var(--theme-accent) 18%, var(--theme-background));
+}
