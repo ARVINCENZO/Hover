@@ -30,6 +30,7 @@ struct Device {
     extra_tabs: Mutex<Vec<u64>>,
     /// Models a host with desktop control but no browser tab adapter.
     no_tab_adapter: bool,
+    shortcut_tabs: Option<Mutex<VecDeque<Vec<u64>>>>,
     /// Models a page that updates by itself: every read has different text.
     live: bool,
     /// Models another window taking the front from this read onward.
@@ -73,6 +74,9 @@ impl DesktopDriver for Device {
     fn observe(&self, pixels: bool) -> Result<Frame> {
         let read = self.observations.fetch_add(1, SeqCst) + 1;
         let mut f = self.window.observe(pixels)?;
+        if self.shortcut_tabs.is_some() {
+            f.window.app = "Google Chrome".into();
+        }
         if self.live {
             f.spans.push(Span {
                 text: format!("Updated {read} seconds ago"),
@@ -171,6 +175,20 @@ impl DesktopDriver for Device {
         Ok(())
     }
     fn browser_page(&self, read_links: bool) -> Result<Option<BrowserPage>> {
+        if let Some(tabs) = &self.shortcut_tabs {
+            let tab_ids = tabs.lock().unwrap().pop_front().unwrap_or_default();
+            return Ok(Some(BrowserPage {
+                window: WindowInfo {
+                    pid: 17,
+                    id: 6,
+                    app: "Google Chrome".into(),
+                    ..Default::default()
+                },
+                tabs: tab_ids.len(),
+                tab_ids,
+                ..Default::default()
+            }));
+        }
         let Some((source, links)) = self.browser_fixture.as_ref() else {
             return Ok(None);
         };
@@ -276,6 +294,14 @@ impl DesktopDriver for Device {
         self.open_url_in(url, Some("Google Chrome"))
     }
     fn launch_info(&self, expected: Option<u32>) -> Result<LaunchInfo> {
+        if self.shortcut_tabs.is_some() {
+            return Ok(LaunchInfo {
+                app: "Google Chrome".into(),
+                pid: 17,
+                window: 6,
+                ..Default::default()
+            });
+        }
         let launches = self.destinations.lock().unwrap();
         if self.grok && launches.is_empty() {
             return Ok(LaunchInfo::default());
@@ -2254,4 +2280,48 @@ async fn saved_browser_workflow_resolves_fresh_links_and_keeps_follow_up_in_scop
         second.d.browser_page(false).unwrap().unwrap().tab_ids,
         [1, 99]
     );
+}
+
+#[tokio::test]
+async fn new_tab_requires_one_stable_addition_in_the_original_window() {
+    for (tabs, verified) in [
+        (vec![vec![1], vec![1], vec![1, 2], vec![2, 1]], true),
+        (vec![vec![1], vec![1], vec![1]], false),
+        (vec![vec![1], vec![1, 2, 3]], false),
+        (vec![vec![1], vec![2, 3]], false),
+        (vec![vec![1], vec![1, 2], vec![1]], false),
+        (vec![vec![1], vec![1, 1]], false),
+        (vec![vec![0], vec![1, 2]], false),
+        (vec![], false),
+    ] {
+        let lab = Scenario::new(
+            Device {
+                shortcut_tabs: Some(Mutex::new(tabs.into())),
+                ..Default::default()
+            },
+            vec![],
+            screen(),
+        );
+        let result = lab.run("open a new tab").await.unwrap();
+        assert_eq!(lab.clicks(), 1);
+        assert_eq!(result["verified"], verified);
+        assert_eq!(
+            result["answer"]
+                .as_str()
+                .unwrap()
+                .contains("Opened a new tab"),
+            verified
+        );
+    }
+    let switched = Scenario::new(
+        Device {
+            shortcut_tabs: Some(Mutex::default()),
+            replaced_from: Some(1),
+            ..Default::default()
+        },
+        vec![],
+        screen(),
+    );
+    assert!(switched.run("open a new tab").await.is_err());
+    assert_eq!(switched.clicks(), 0);
 }

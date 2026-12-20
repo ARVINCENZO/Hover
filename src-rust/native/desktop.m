@@ -1853,7 +1853,7 @@ int rd_hit(int pid, unsigned int wid, double x, double y) {
                 continue;
             if ([d[(id)kCGWindowNumber] unsignedIntValue] == wid &&
                 [d[(id)kCGWindowOwnerPID] intValue] == pid)
-                return verifyPoint && !pointReaches(pid, wid, p) ? 5 : 0;
+                return verifyPoint && !pointReaches(pid, wid, p) ? 7 : 0;
             // A window above the status layer may be a click-through overlay, such
             // as a screen recorder's capture frame. Do not refuse on its layer
             // alone: keep going and let the exact hit test below decide whether

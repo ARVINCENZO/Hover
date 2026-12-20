@@ -539,7 +539,33 @@ Candidates: {evidence}"#
         .collect())
 }
 
-fn tab_snapshot(device: &dyn DesktopDriver, window: &WindowInfo) -> Result<BTreeSet<u64>> {
+// Read only the pinned window. Never repeat a shortcut to obtain evidence.
+pub(super) fn one_new_tab(
+    before: &BTreeSet<u64>,
+    mut read: impl FnMut() -> Option<BTreeSet<u64>>,
+) -> bool {
+    let mut candidate = None;
+    for delay in [0, 60, 120, 240, 360, 400] {
+        std::thread::sleep(Duration::from_millis(delay));
+        let Some(now) = read() else { return false };
+        if let Some(expected) = candidate {
+            return now == expected;
+        }
+        if &now == before {
+            continue;
+        }
+        if now.len() != before.len() + 1 || !before.is_subset(&now) {
+            return false;
+        }
+        candidate = Some(now);
+    }
+    false
+}
+
+pub(super) fn tab_snapshot(
+    device: &dyn DesktopDriver,
+    window: &WindowInfo,
+) -> Result<BTreeSet<u64>> {
     let ids = device.browser_tab_ids(window)?;
     let tabs: BTreeSet<_> = ids.iter().copied().collect();
     ensure!(

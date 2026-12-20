@@ -2664,6 +2664,18 @@ impl Run<'_> {
                 };
                 if front.pid > 0 && browser_ok {
                     let frame = engine.observe(false).await?;
+                    ensure!(
+                        frame.window.pid == front.pid
+                            && (front.window == 0 || frame.window.id == u64::from(front.window))
+                            && (!matches!(
+                                shortcut,
+                                crate::controls::DirectShortcut::Key {
+                                    browser_only: true,
+                                    ..
+                                }
+                            ) || crate::navigation::is_browser(&frame.window.app)),
+                        "Front window changed before shortcut. No input sent."
+                    );
                     if !frame.restricted
                         && !guard::private_window(&frame.window)
                         && guard::injection_region(&frame).is_none()
@@ -2716,14 +2728,40 @@ impl Run<'_> {
                             let win = frame.window.clone();
                             let lock = engine.lock.clone();
                             let t = self.ticket;
-                            tokio::task::spawn_blocking(move || {
+                            let new_tab = matches!(&action.gesture, Gesture::Shortcut{key} if key == "new_tab");
+                            if new_tab {
+                                ensure!(
+                                    !guard::private_frame(&frame)
+                                        && !frame.source.contains("(partial)"),
+                                    "Couldn’t verify the browser window. No input sent."
+                                );
+                            }
+                            self.check_drive_mode()?;
+                            let confirmed = tokio::task::spawn_blocking(move || -> Result<bool> {
                                 dev.focus(&win)?;
-                                dev.dispatch(&win, &action, &lock, t)
+                                let snapshot = || {
+                                    if !lock.live(t) {
+                                        return None;
+                                    }
+                                    post_tabs::tab_snapshot(dev.as_ref(), &win).ok()
+                                };
+                                let before = (new_tab && dev.supports().tab_batches)
+                                    .then(snapshot)
+                                    .flatten();
+                                dev.dispatch(&win, &action, &lock, t)?;
+                                Ok(!new_tab
+                                    || before
+                                        .is_some_and(|ids| post_tabs::one_new_tab(&ids, snapshot)))
                             })
                             .await??;
+                            if !confirmed {
+                                let msg = "Sent the new-tab shortcut once. I couldn’t confirm exactly one new tab in the original window. Check the tab bar before trying again.";
+                                self.log("unverified", msg, "Direct procedure", None, None, None)?;
+                                return Ok(json!({"answer":msg,"message":msg,"verified":false}));
+                            }
                             let msg = format!("{done} in {}.", frame.window.app);
                             self.log("verified", &msg, "Direct procedure", None, None, None)?;
-                            return Ok(json!({"answer":msg,"message":msg}));
+                            return Ok(json!({"answer":msg,"message":msg,"verified":true}));
                         }
                     }
                 }

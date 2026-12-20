@@ -850,6 +850,9 @@ impl DesktopDriver for Native {
             3 => bail!("Move the floating controls away from the target"),
             4 => bail!("Another window of this app is in front"),
             5 => bail!("A different app is covering this control"),
+            7 => {
+                bail!("Couldn’t verify that the target window would receive input. No input sent.")
+            }
             _ => bail!("No visible window at the target"),
         }
         let mouse = |kind, x, y, n| -> Result<()> {
