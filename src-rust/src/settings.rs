@@ -683,7 +683,14 @@ fn binds(raw: &str, base: &str, local: bool) -> bool {
 }
 impl Keys {
     pub fn load(use_vault: bool) -> Self {
-        Self::load_for(use_vault, ROUTER_BASE, LOCAL_BASE)
+        let base = load_home_env()
+            .get("LOCAL_BASE_URL")
+            .cloned()
+            .or_else(|| std::env::var("LOCAL_BASE_URL").ok())
+            .and_then(|v| api_base(&v, true, Protocol::Chat).ok())
+            .filter(|v| api_base(v, true, Protocol::Chat).as_ref().ok() == Some(v))
+            .unwrap_or_else(|| LOCAL_BASE.to_owned());
+        Self::load_for(use_vault, ROUTER_BASE, &base)
     }
     fn endpoint_vault(scope: &str, base: &str) -> String {
         use sha2::{Digest, Sha256};
@@ -915,7 +922,10 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
         .and_then(|s| serde_json::from_slice::<Prefs>(&s).ok())
         .filter(|p| p.validate().is_ok())
         .unwrap_or_else(|| {
-            let mut p = Prefs::default();
+            let mut p = Prefs {
+                local_url: keys.local_base.to_string(),
+                ..Default::default()
+            };
             if !keys.present("google") {
                 // Explicit API keys come first, then installed subscription
                 // CLIs, then a local model server. Hover never reads another
@@ -930,6 +940,9 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
                     p.compatible_protocol = Protocol::Chat;
                 } else if keys.present("compatible") {
                     p.vessel = Vessel::Compatible;
+                } else if keys.present("local") {
+                    // Selection does not grant permission to send the key.
+                    p.vessel = Vessel::Local;
                 } else if keys.present("claude") {
                     p.claude_use_token = true;
                     p.vessel = Vessel::Claude;
@@ -1215,6 +1228,7 @@ mod tests {
             ("anthropic", Vessel::Anthropic),
             ("openrouter", Vessel::Compatible),
             ("claude", Vessel::Claude),
+            ("local", Vessel::Local),
         ] {
             let mut values = HashMap::new();
             values.insert(service.into(), "test-key".into());

@@ -82,6 +82,12 @@ Use a preset or enter the API base and model. **List models** reads the server's
 
 Try `http://127.0.0.1:11434` for native Ollama or `http://127.0.0.1:1234/v1` for an LM Studio chat endpoint. The model must already be installed. Use a vision-capable model before enabling images. For a remote server use HTTPS. Save a key after selecting the intended API base, or bind `COMPATIBLE_API_KEY` with `COMPATIBLE_BASE_URL`. Changing the server or API path does not transfer its saved key.
 
+For a local CLI proxy, select **Local model > CLI proxy** in **Connections > Execution**. The preset fills `http://127.0.0.1:8317/v1` and Chat Completions. Choose the model your proxy serves and save. Hover does not install the proxy or import any CLI sign-in. A proxy running locally may send requests to a remote service.
+
+![Local server configuration with the CLI proxy preset selected and the loopback address filled in.](docs/img/cli-proxy.png)
+
+On first launch, a matching `LOCAL_BASE_URL` and `LOCAL_API_KEY` pair selects Local before CLI fallback if no higher-priority model API key is set. This does not authorize sending the key. Doctor checks the three preset ports without credentials and reports when the server requires authentication. The separate Codex and Claude CLI integrations inherit plain HTTP, HTTPS and SOCKS5 proxy addresses and host exclusions from the process environment. Proxy URLs with credentials, paths or query strings are excluded.
+
 If your local server requires a key, save its loopback address and protocol first. Go to **Connections > API keys > Local server > Manage key**. On macOS and Windows you can enter a key for the system credential store. On Linux, set both `LOCAL_BASE_URL` and `LOCAL_API_KEY` in the same environment file or process environment. Leave the field empty to test a saved key or the matching environment key.
 
 ![The local key dialog shows the saved loopback address before you send a key.](docs/img/local-key.png)

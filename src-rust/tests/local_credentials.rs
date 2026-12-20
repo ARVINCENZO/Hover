@@ -210,6 +210,10 @@ async fn routine_diagnostics_never_send_the_saved_local_key() {
     let (host, trap) = servers().await;
     let base = host.base("ok");
     let dir = profile(&base);
+    let (first, keys) = reflexdesk::settings::load_prefs_and_keys(dir.path(), false);
+    assert_eq!(first.local_url, base);
+    assert!(keys.present("local"));
+    assert!(!Target::new(&local(&base), &keys).unwrap().sends_key());
     let p = local(&base);
     std::fs::write(
         dir.path().join("settings.json"),
