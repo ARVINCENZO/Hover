@@ -217,6 +217,9 @@ export function connections({ send, save, refresh, current, notify, protect }) {
         : name === 'monitor' && s.permissions.monitor_allowed
           ? 'Reconnecting'
           : 'Off'
+    $('#repair-access').hidden =
+      !s.can_reveal ||
+      (s.permissions.accessibility && (s.permissions.monitor || s.permissions.monitor_allowed))
     if (!force && dirty) {
       if (version && s.settings_id !== version)
         $('#save-hint').textContent = 'Settings changed. Discard this draft to reload.'

@@ -26,7 +26,8 @@
   font-display: swap;
   src: url(./geist-mono.woff2) format('woff2');
 }
-/* Colour roles follow Omarchy's colors.toml. Every interface colour mixes them. */
+/* Apply the whole palette in one frame when the appearance changes. */
+:root.changing-theme * { transition: none !important; }
 :root {
   --theme-scheme: light;
   --theme-background: #ffffff;

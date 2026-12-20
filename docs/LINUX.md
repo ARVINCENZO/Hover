@@ -50,9 +50,9 @@ It builds, lints and tests in an Ubuntu 24.04 container and starts the interface
 
 ## Wayland shortcuts
 
-For the default profile, bind the path to your built executable with `--toggle` to show or hide the idle bar, or `--console` to open the console. For example, if the binary is on your PATH, use `reflexdesk --toggle`. The first invocation starts Hover. An isolated profile uses its own lock and does not forward commands.
+For the default profile, bind the path to your built executable with `--toggle` to show the bar or hide it when focused and idle, or `--console` to open the console. For example, if the binary is on your PATH, use `reflexdesk --toggle`. The first invocation starts Hover. An isolated profile uses its own lock and does not forward commands.
 
-Hover skips global shortcut registration on Wayland and asks the compositor to handle dragging. The widget requests its own size without reading global coordinates. Placement and tiling remain up to your compositor. These behaviors still need verification on a live Wayland desktop.
+Hover skips global shortcut registration on Wayland and asks the compositor to handle dragging. The widget requests its own size without reading global coordinates. Placement and tiling remain up to your compositor. In a disposable Ubuntu 24.04 arm64 container running Weston, the widget reported ready, requested its welcome size and responded to repeated launches with `--toggle`. The console opened with `--console`. Dragging, physical displays and Hyprland placement still need testing.
 
 ## What a real adapter needs
 

@@ -7,7 +7,14 @@ export function resolveTheme(theme, systemDark = false) {
 }
 
 function paint() {
-  document.documentElement.dataset.theme = resolveTheme(current, system.matches)
+  const root = document.documentElement
+  const next = resolveTheme(current, system.matches)
+  if (root.dataset.theme === next) return
+  // Change text and backgrounds together, even on controls with hover transitions.
+  root.classList.add('changing-theme')
+  root.dataset.theme = next
+  void root.offsetWidth
+  root.classList.remove('changing-theme')
 }
 
 export function applyTheme(appearance) {

@@ -272,6 +272,7 @@ const fixtures = (theme = 'light') => {
       if (op === 'prefs') {
         if (data.expected !== state.settings_id) throw Error('Obsolete settings')
         state.prefs = data.draft
+        state.appearance = { theme: state.prefs.theme }
         state.settings_id = String(calls.length)
         fire('settings', state)
       }
@@ -909,6 +910,30 @@ const run = async (engine) => {
         for (const p of ['planner', 'voice', 'permissions', 'keys', 'integrations']) {
           await click('[data-panel="' + p + '"]')
           await snap('connections-' + p)
+          if (p === 'permissions') {
+            for (const [canReveal, monitor, visible] of [[true, false, true], [false, false, false], [true, true, false]]) {
+              await page.evaluate(([canReveal, monitor]) => {
+                lab.state.can_reveal = canReveal
+                lab.state.permissions.monitor = monitor
+                lab.fire('settings', lab.state)
+              }, [canReveal, monitor])
+              await page.waitForSelector('#repair-access', { state: visible ? 'visible' : 'hidden' })
+            }
+          }
+          if (p === 'integrations') {
+            const initial = await page.inputValue('#theme')
+            for (const choice of [initial === 'light' ? 'dark' : 'light', initial]) {
+              await page.selectOption('#theme', choice)
+              await click('.save-bar .primary')
+              await page.waitForFunction((theme) =>
+                lab.state.prefs.theme === theme && document.documentElement.dataset.theme === theme, choice)
+              await page.waitForSelector('#discard-settings', { state: 'hidden' })
+            }
+            await page.locator('#theme').scrollIntoViewIfNeeded()
+            await page.locator('.group:has(#theme)').screenshot({
+              path: join(out, name + '-appearance.png'), animations: 'disabled',
+            })
+          }
           if (p === 'planner') {
             for (const w of [1050, 1090, 1112, 1140, 1176, 1400, 1850]) {
               await page.setViewportSize({ width: w, height: 896 })
