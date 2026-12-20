@@ -30,6 +30,10 @@ struct Device {
     extra_tabs: Mutex<Vec<u64>>,
     /// Models a host with desktop control but no browser tab adapter.
     no_tab_adapter: bool,
+    /// Models a page that updates by itself: every read has different text.
+    live: bool,
+    /// Models another window taking the front from this read onward.
+    replaced_from: Option<usize>,
 }
 impl DesktopDriver for Device {
     fn supports(&self) -> reflexdesk::platform::Capabilities {
@@ -65,8 +69,17 @@ impl DesktopDriver for Device {
         self.window.dispatch(w, action, lock, t)
     }
     fn observe(&self, pixels: bool) -> Result<Frame> {
-        self.observations.fetch_add(1, SeqCst);
+        let read = self.observations.fetch_add(1, SeqCst) + 1;
         let mut f = self.window.observe(pixels)?;
+        if self.live {
+            f.spans.push(Span {
+                text: format!("Updated {read} seconds ago"),
+                ..Default::default()
+            });
+        }
+        if self.replaced_from.is_some_and(|from| read >= from) {
+            f.window.id += 100;
+        }
         if self.grok {
             let url = self.destinations.lock().unwrap().last().unwrap().0.clone();
             f.document = Some(f.window.bounds);
@@ -1403,6 +1416,58 @@ async fn connected_client_needs_fresh_review_before_every_launch() {
     assert_eq!(job.await.unwrap().unwrap()["verified"], true);
     assert_eq!(lab.launches(), 1);
     assert!(lab.rt.respond(&review.nonce, true).is_err());
+}
+
+#[tokio::test]
+async fn approved_launch_survives_a_live_source_window_but_not_a_different_one() {
+    const GOAL: &str = "Bring Notes to the front";
+    // The source page updates by itself while the card waits. Approving once
+    // opens the destination.
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            ..Default::default()
+        },
+        vec![launch(), done()],
+        screen(),
+    );
+    let job = lab.start(GOAL, Origin::Mcp);
+    let review = lab.review().await;
+    assert_eq!(lab.d.observations.load(SeqCst), 1);
+    assert_eq!(lab.launches(), 0);
+    lab.rt.respond(&review.nonce, true).unwrap();
+    assert_eq!(job.await.unwrap().unwrap()["verified"], true);
+    assert_eq!(lab.launches(), 1);
+    // Another window took the front during the approval: still refused.
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            replaced_from: Some(2),
+            ..Default::default()
+        },
+        vec![launch()],
+        screen(),
+    );
+    let job = lab.start(GOAL, Origin::Mcp);
+    let review = lab.review().await;
+    lab.rt.respond(&review.nonce, true).unwrap();
+    let e = job.await.unwrap().unwrap_err().to_string();
+    assert!(e.contains("The source window changed"), "{e}");
+    assert_eq!(lab.launches(), 0);
+    // Without a review nothing was approved, so changed content still stops.
+    let lab = Scenario::new(
+        Device {
+            live: true,
+            ..Default::default()
+        },
+        vec![launch()],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    let e = lab.run(GOAL).await.unwrap_err().to_string();
+    assert!(e.contains("The source window changed"), "{e}");
+    assert!(lab.rt.card().is_none());
+    assert_eq!(lab.launches(), 0);
 }
 
 #[tokio::test]

@@ -10,6 +10,9 @@ All notable changes to Hover are documented here.
 - Windows: capture no longer refuses every maximized or snapped window, hidden, cloaked and click-through windows are no longer treated as occluders, and a title change mid-scan is no longer a "different window". The global shortcut defaults to Ctrl+Alt+Space off macOS. Windows desktop control has still not been run on a real desktop.
 - CI gained an Ubuntu job, a pinned toolchain and a launch check on every system that passes only when the interface reports ready. Steps run under bash so a failing test can no longer pass on Windows.
 
+### Approvals
+- Approving a launch no longer stops with "The source window changed" when the window you started from updates by itself while the card waits (a mail list, a feed, a dashboard). After an approval Hover requires the same source window, not identical text. A different window, a private window or an untrusted instruction still stops the launch, and an unreviewed launch still requires identical content.
+
 ### Decision 2
 - Every reply carries a trace of the models that answered, why, how long they took and what they cost, plus every time a model was not asked. The interface shows it next to the reply.
 - Decision 2 now classifies requests that no local rule recognizes, from a fixed list of intents that each map to an existing procedure. On 60 fresh requests, local rules alone recognized 26 and the classifier 57.

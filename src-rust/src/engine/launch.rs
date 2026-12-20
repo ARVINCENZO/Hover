@@ -102,6 +102,7 @@ impl Run<'_> {
         let proposal =
             c.k.redactor
                 .display(&format!("Open {}{in_app}{on_display}", nav.label));
+        let mut reviewed = false;
         match verdict {
             Verdict::Preview => {
                 let reason = if self.mode == Mode::Guide {
@@ -144,6 +145,7 @@ impl Run<'_> {
                     None,
                 )?;
                 self.review(card).await?;
+                reviewed = true;
                 self.tick = Some(Instant::now());
             }
             Verdict::Allow => {}
@@ -220,9 +222,18 @@ impl Run<'_> {
         }
         if let Some(before) = origin_frame {
             let latest = engine.observe(false).await?;
-            ensure!(
+            // A page that updates by itself never keeps the same content for
+            // the length of an approval. The card named the destination and
+            // you approved it, so after a review require the same source
+            // window, not identical text. An unreviewed launch still requires
+            // identical content. The privacy and injection checks always run.
+            let same = if reviewed {
+                latest.window.id == before.window.id && latest.window.pid == before.window.pid
+            } else {
                 latest.identity() == before.identity()
-                    && !latest.restricted
+            };
+            ensure!(
+                same && !latest.restricted
                     && !guard::private_window(&latest.window)
                     && guard::injection_region(&latest).is_none(),
                 "The source window changed. No destination opened."
