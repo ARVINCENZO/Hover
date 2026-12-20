@@ -26,7 +26,11 @@ Hover runs on your computer, floats above your apps, lets you bring your own AI 
 - **Linux** is a **preview**. On Hyprland, start with `HOVER_HYPRLAND_CONTROL=1 npm run dev` to opt into desktop control. Only fixture tests are available so far. See [docs/LINUX.md](docs/LINUX.md).
 - **Hover itself is 100% free and MIT licensed.** Third-party APIs and voice services (Google AI Studio, Fish Audio, Firecrawl, OpenAI, Anthropic) have their own pricing and terms. You can run Hover offline for text tasks using **Local (Ollama or LM Studio)** with **Device only** enabled.
 
-## Fastest path to your first working command (5 to 10 minutes)
+## Install Hover
+
+[Choose the Mac or Windows download](README.md#1-install-hover). The installer includes the app. Skip the developer tools below and go to [connect a model](#step-3-connect-one-execution-model). Check [signing status](https://github.com/promptadvisers/hover/releases/latest) before installing. Use the source route if your system blocks the download.
+
+## Build from source (optional, 5 to 10 minutes)
 
 ### Step 1: Check prerequisites
 

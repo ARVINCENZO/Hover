@@ -1,0 +1,52 @@
+"""Local tests for the release gate. No live credentials or downloads."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_gate(self):
+        with patch.object(release, "current", return_value=True) as current:
+            for tags, answer in [("", True), ("v0.8.9", True), ("v0.8.11", False), ("v1.0.0", False)]:
+                with patch.object(release, "gh", side_effect=[tags, ""]):
+                    self.assertEqual(release.eligible("0.8.11"), answer)
+            with patch.object(release, "gh", side_effect=["", "v0.8.11"]):
+                with self.assertRaises(SystemExit):
+                    release.eligible("0.8.11")
+            current.return_value = False
+            with patch.object(release, "gh", side_effect=["", ""]):
+                self.assertFalse(release.eligible("0.8.11"))
+
+    def test_assembling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prev = Path.cwd()
+            try:
+                os.chdir(tmp)
+                for arch, filename in [
+                    ("macOS-universal", "Hover-macOS.dmg"),
+                    ("Windows-x64", "Hover_1.0.0_x64-setup.exe"),
+                    ("Windows-arm64", "Hover_1.0.0_arm64-setup.exe"),
+                ]:
+                    root = Path("incoming/desktop-" + arch) / "release"
+                    root.mkdir(parents=True)
+                    file = root / filename
+                    file.write_bytes(b"x" * 1000001)
+                    (root / "other.zip").write_text("excluded")
+                    (root / "SHA256SUMS").write_text(release.digest(file) + "  ./" + filename + "\r\n")
+                release.prepare("1.0.0", False, False)
+                self.assertEqual(set(p.name for p in Path("publish").iterdir()), {*release.NAMES, "SHA256SUMS"})
+                file.write_bytes(b"y" * 1000001)
+                with self.assertRaises(SystemExit):
+                    release.verified("desktop-Windows-arm64", filename)
+                with self.assertRaises(FileNotFoundError):
+                    release.verified("signed-arm64", filename)
+            finally:
+                os.chdir(prev)
+
+
+if __name__ == "__main__":
+    unittest.main()

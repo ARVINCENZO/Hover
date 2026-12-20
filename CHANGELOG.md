@@ -2,7 +2,10 @@
 
 All notable changes to Hover are documented here.
 
-## [Unreleased] - release hardening, 2026-12-19
+## [0.8.11] - 2026-12-20
+
+### Downloads
+- [GitHub Releases](https://github.com/promptadvisers/hover/releases/latest) now carries a universal Mac disk image, Windows x64 and ARM64 installers, SHA-256 checksums and GitHub build attestations. Each release lists its publisher signing status.
 
 ### Appearance
 - In Connections > Integrations, choose Light, Dark or Match system. Match system follows the OS by default.

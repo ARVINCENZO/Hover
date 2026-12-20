@@ -28,8 +28,7 @@ jobs:
             target: aarch64-pc-windows-msvc
             arch: arm64
             bundles: nsis
-          # Linux has no desktop adapter yet. This job proves the build, the
-          # tests and that the interface starts. It proves nothing about control.
+          # A virtual display checks launch, not control on Hyprland.
           - platform: Linux-x64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
@@ -40,7 +39,7 @@ jobs:
       # Pinned so a new compiler lint cannot turn a release red overnight.
       HOVER_RUST: 1.100.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -131,6 +130,7 @@ jobs:
           HOVER_SIGN_IDENTITY=- scripts/build-macos-app.sh --universal
           node scripts/pack-guard.mjs
           scripts/build-dmg.sh
+          node scripts/launch-smoke.mjs release/Hover.app/Contents/MacOS/reflexdesk --timeout 120
       - name: Create Windows installers and portable archive
         if: runner.os == 'Windows'
         shell: pwsh
@@ -144,13 +144,16 @@ jobs:
           Copy-Item "$bin/reflexdesk.exe" artifacts/portable/Hover.exe
           if (Test-Path "$bin/WebView2Loader.dll") { Copy-Item "$bin/WebView2Loader.dll" artifacts/portable/ }
           Compress-Archive -Path 'artifacts/portable/*' -DestinationPath release/Hover-Windows-${{ matrix.arch }}.zip
+          node scripts/check-windows-release.mjs ${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/pack-guard.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem release -File | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
             "$hash  $($_.Name)"
           } | Set-Content -Encoding ascii release/SHA256SUMS
       - name: Retain local-build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.platform }}
           path: |
@@ -163,3 +166,163 @@ jobs:
             launch-smoke.json
           if-no-files-found: error
           retention-days: 10
+
+  plan:
+    needs: desktop
+    if: github.repository == 'promptadvisers/hover' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      mac: ${{ steps.plan.outputs.mac }}
+      windows: ${{ steps.plan.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-release.py
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py plan
+
+  sign-mac:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.mac == 'true'
+    runs-on: macos-15
+    environment: mac-publisher
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-macOS-universal
+          path: incoming
+      - name: Sign, notarize and staple the app and disk image
+        env:
+          MAC_P12_BASE64: ${{ secrets.MAC_P12_BASE64 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash scripts/sign-macos-release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-mac
+          path: |
+            release/Hover-macOS.dmg
+            release/SHA256SUMS
+            package.json
+          if-no-files-found: error
+          retention-days: 3
+
+  sign-windows:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.windows == 'true'
+    runs-on: windows-2025
+    environment: windows-publisher
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-Windows-${{ matrix.arch }}
+          path: incoming
+      - name: Extract the tested executable
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = @(Get-ChildItem incoming/release/*-setup.exe)
+          if ($installer.Count -ne 1) { throw 'Missing or ambiguous installer' }
+          7z x -y -opayload $installer[0].FullName reflexdesk.exe
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign application with Microsoft Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGN_PROFILE }}
+          files-folder: ${{ github.workspace }}\payload
+          files-folder-filter: exe
+      - name: Repack without modifying the signed payload
+        run: |
+          if ((Get-AuthenticodeSignature payload/reflexdesk.exe).Status -ne 'Valid') { throw 'Invalid signature' }
+          node scripts/bundle-signed-windows.mjs ${{ matrix.arch }}
+      - name: Sign installer with Microsoft Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGN_PROFILE }}
+          files-folder: ${{ github.workspace }}\release
+          files-folder-filter: exe
+      - name: Verify both signatures and the installer payload
+        run: |
+          $installer = Get-Item release/*-setup.exe
+          if ((Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') { throw 'Invalid installer signature' }
+          7z x -y -oreadback $installer.FullName reflexdesk.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash readback/reflexdesk.exe).Hash -ne (Get-FileHash payload/reflexdesk.exe).Hash) { throw 'Changed payload' }
+          $hash = (Get-FileHash $installer.FullName).Hash.ToLower()
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii release/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ matrix.arch }}
+          path: |
+            release/*-setup.exe
+            release/SHA256SUMS
+            package.json
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [desktop, plan, sign-mac, sign-windows]
+    if: >-
+      ${{ !cancelled() && needs.desktop.result == 'success' && needs.plan.result == 'success' &&
+          needs.plan.outputs.release == 'true' &&
+          ((needs.plan.outputs.mac == 'true' && needs.sign-mac.result == 'success') ||
+           (needs.plan.outputs.mac == 'false' && needs.sign-mac.result == 'skipped')) &&
+          ((needs.plan.outputs.windows == 'true' && needs.sign-windows.result == 'success') ||
+           (needs.plan.outputs.windows == 'false' && needs.sign-windows.result == 'skipped')) }}
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    environment: production-release
+    concurrency: hover-production-release
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: incoming
+      - name: Check all three installer hashes and stage only public files
+        env:
+          MAC_SIGNED: ${{ needs.plan.outputs.mac }}
+          WINDOWS_SIGNED: ${{ needs.plan.outputs.windows }}
+        run: python3 scripts/release.py prepare
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: publish/*
+          create-storage-record: false
+      - name: Publish after checking the uploaded draft against the local files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py publish

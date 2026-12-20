@@ -27,3 +27,11 @@
 /handoff/
 /production/
 /evidence/
+
+# Publisher credentials
+*.p8
+*.p12
+*.pfx
+*.key
+*.keychain-db
+__pycache__/

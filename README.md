@@ -15,6 +15,13 @@ Hover finds the button, checks the action and shows you what changed.</p>
 </p>
 
 <p align="center">
+  <a href="https://github.com/promptadvisers/hover/releases/latest/download/Hover-macOS.dmg"><img src="docs/img/download-mac.svg" height="62" alt="Download Hover for Mac, Apple silicon and Intel"></a>
+  <a href="https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-x64-setup.exe"><img src="docs/img/download-windows.svg" height="62" alt="Download Hover for Windows x64, Intel and AMD"></a>
+  <a href="https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-arm64-setup.exe"><img src="docs/img/download-arm.svg" height="62" alt="Download Hover for Windows ARM64"></a>
+  <br><sub><a href="https://github.com/promptadvisers/hover/releases/latest">Release notes and signing status</a> · <a href="docs/RELEASES.md#verify-a-download">Verify a download</a> · <a href="#build-from-source">Build from source</a></sub>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/hover-still.png">
     <img src="docs/img/hover-hero.svg" width="100%" alt="Illustration of Hover selecting Unread in an inbox. Four messages become two.">
@@ -37,7 +44,16 @@ Hover is an [open-source](LICENSE) assistant that floats above your apps. Use it
 
 **Start on macOS 14 or later** for desktop control. Windows is experimental. On Linux, [opt into the Hyprland preview](docs/LINUX.md#setup-on-hyprland) with `HOVER_HYPRLAND_CONTROL=1 npm run dev`. [Compare platforms](#status-at-a-glance).
 
-### 1. Build from source
+### 1. Install Hover
+
+- **Mac** · [Download the universal disk image](https://github.com/promptadvisers/hover/releases/latest/download/Hover-macOS.dmg), open it and drag Hover to Applications. Launch Hover from Applications.
+- **Windows 10 or 11** · Choose [x64](https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-x64-setup.exe) for Intel or AMD, or [ARM64](https://github.com/promptadvisers/hover/releases/latest/download/Hover-Windows-arm64-setup.exe) for Snapdragon. Check **Settings > System > About > System type** if unsure. Run the installer and open Hover from Start.
+
+Check the [release notes](https://github.com/promptadvisers/hover/releases/latest) for signing status. The first release, 0.8.11, has no Apple notarization or Windows publisher signature. Your system may warn or block installation. Keep your security settings enabled. If blocked, use the source instructions below.
+
+Already installed? [Pick a connection](#2-pick-one-connection).
+
+#### Build from source
 
 Install **Node.js 24+** and **Rust 1.95+** with rustup. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Windows, install MSVC Build Tools, the Windows SDK and WebView2. Linux users should follow the [Linux guide](docs/LINUX.md).
 
@@ -284,7 +300,7 @@ scripts/build-dmg.sh
 npm run bundle -- --bundles nsis,msi --target x86_64-pc-windows-msvc --ci
 ```
 
-Builds are not notarized or code-signed by a publisher. macOS Gatekeeper and Windows SmartScreen will warn on a downloaded copy. Building from source avoids that.
+Local builds use development settings. See [releases and signing](docs/RELEASES.md) for the distribution process.
 
 The app identifier, binary name and data folder still carry the project's first name, `reflexdesk` and `ReflexDesk`. They are kept so existing installs keep their permissions, keys and memory.
 
