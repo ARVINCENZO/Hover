@@ -2154,6 +2154,7 @@ const run = async (engine) => {
       await page.close()
     }
     const auditWaylandSelects = async (theme) => {
+      const tabKey = name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
       const mount = async (surface, width, height) => {
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
         page.setDefaultTimeout(6500)
@@ -2342,7 +2343,7 @@ const run = async (engine) => {
           await plannerCombo.focus()
           await page.keyboard.press('ArrowDown')
           assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'true')
-          await page.keyboard.press('Tab')
+          await page.keyboard.press(tabKey)
           assert.equal(await plannerCombo.getAttribute('aria-expanded'), 'false')
           assert.equal(await page.evaluate(() => document.activeElement?.id), 'widget-voice-combobox')
           assert.equal(await page.inputValue('#widget-planner'), 'claude')
@@ -2407,7 +2408,7 @@ const run = async (engine) => {
 
           await page.keyboard.press('ArrowDown')
           assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'true')
-          await page.keyboard.press('Tab')
+          await page.keyboard.press(tabKey)
           assert.equal(await vesselCombo.getAttribute('aria-expanded'), 'false')
           assert.equal(await page.evaluate(() => document.activeElement?.className.includes('reflex-link')), true)
 

@@ -547,16 +547,21 @@ test('Keyboard navigation, disabled skipping, typeahead, Enter/Space commit, Esc
     assert.equal(select.value, 'local')
     assert.deepEqual(changes, ['claude', 'local'])
 
-    // Tab closes without preventing default or committing an unconfirmed highlight.
-    trigger.dispatchEvent(new env.FakeEvent('keydown', { key: 'Enter', bubbles: true }))
-    trigger.dispatchEvent(new env.FakeEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-    assert.equal(trigger.getAttribute('aria-activedescendant'), 'vessel-listbox-opt-3')
-    const tabEv = new env.FakeEvent('keydown', { key: 'Tab', bubbles: true })
-    trigger.dispatchEvent(tabEv)
-    assert.equal(ctrl.isOpen(), false)
-    assert.equal(tabEv.defaultPrevented, false)
-    assert.equal(tabEv.propagationStopped, false)
-    assert.equal(select.value, 'local')
+    // Tab and Option+Tab close without preventing default or committing an unconfirmed highlight.
+    for (const tabInit of [
+      { key: 'Tab', bubbles: true },
+      { key: 'Tab', altKey: true, bubbles: true },
+    ]) {
+      trigger.dispatchEvent(new env.FakeEvent('keydown', { key: 'Enter', bubbles: true }))
+      trigger.dispatchEvent(new env.FakeEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+      assert.equal(trigger.getAttribute('aria-activedescendant'), 'vessel-listbox-opt-3')
+      const tabEv = new env.FakeEvent('keydown', tabInit)
+      trigger.dispatchEvent(tabEv)
+      assert.equal(ctrl.isOpen(), false)
+      assert.equal(tabEv.defaultPrevented, false)
+      assert.equal(tabEv.propagationStopped, false)
+      assert.equal(select.value, 'local')
+    }
 
     // Outside pointerdown closes without preventing default or pulling focus.
     const outside = new env.FakeElement('button', 'other-button')
@@ -569,8 +574,8 @@ test('Keyboard navigation, disabled skipping, typeahead, Enter/Space commit, Esc
     assert.equal(ctrl.isOpen(), false)
     assert.equal(outPointer.defaultPrevented, false)
     assert.equal(env.document.activeElement, outside)
-    assert.equal(openCalls.length, 4)
-    assert.equal(closeCalls.length, 4)
+    assert.equal(openCalls.length, 5)
+    assert.equal(closeCalls.length, 5)
 
     ctrl.destroy()
   })
