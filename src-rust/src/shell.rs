@@ -271,6 +271,16 @@ fn widget_size(view: &str, content_width: Option<u64>) -> Result<(f64, f64)> {
     })
 }
 
+fn widget_height(view: &str, base: f64, draft_height: Option<u64>, is_wayland: bool) -> f64 {
+    if view == "compose" {
+        draft_height.unwrap_or(52).clamp(52, 208) as f64
+    } else if view == "controls" && is_wayland {
+        draft_height.unwrap_or(232).clamp(232, 520) as f64
+    } else {
+        base
+    }
+}
+
 // Change the window itself before taking a screenshot or driving the screen.
 // The bar stays centered as the task title changes, even on a second display.
 fn resize_widget(
@@ -283,10 +293,8 @@ fn resize_widget(
     let w = app
         .get_webview_window("widget")
         .context("Controls unavailable")?;
-    let (mut width, mut height) = widget_size(view, content_width)?;
-    if view == "compose" {
-        height = draft_height.unwrap_or(52).clamp(52, 208) as f64;
-    }
+    let (mut width, base_height) = widget_size(view, content_width)?;
+    let height = widget_height(view, base_height, draft_height, wayland());
     let saved = place(app);
     if let Some(size) = saved.width {
         let size = size.clamp(316, 640) as f64;
@@ -997,6 +1005,7 @@ impl Desktop {
                 v["shortcut"] = json!(*self.shortcut.lock().unwrap());
                 v["widget_width"] = json!(place(app).width.unwrap_or(BAR.0 as u64).clamp(316, 640));
                 v["native_glass"] = json!(cfg!(target_os = "macos"));
+                v["wayland"] = json!(wayland());
                 v["supports"] = json!(crate::platform::capabilities());
                 v["isolated_profile"] = json!(settings::isolated_dir().is_some());
                 v["smoke"] = json!(smoke_file().is_some());
@@ -2189,5 +2198,31 @@ mod profile_tests {
         assert!(super::profile_lock(first.path()).is_ok());
         assert!(super::profile_lock(first.path()).is_err());
         assert!(super::profile_lock(second.path()).is_ok());
+    }
+
+    #[test]
+    fn controls_height_expands_only_on_wayland() {
+        assert_eq!(
+            super::widget_height("controls", 232., Some(480), true),
+            480.
+        );
+        assert_eq!(
+            super::widget_height("controls", 232., Some(900), true),
+            520.
+        );
+        assert_eq!(
+            super::widget_height("controls", 232., Some(100), true),
+            232.
+        );
+        assert_eq!(super::widget_height("controls", 232., None, true), 232.);
+        assert_eq!(
+            super::widget_height("controls", 232., Some(480), false),
+            232.
+        );
+        assert_eq!(super::widget_height("compose", 52., Some(120), false), 120.);
+        assert_eq!(
+            super::widget_height("expanded", 368., Some(480), true),
+            368.
+        );
     }
 }

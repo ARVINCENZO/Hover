@@ -28,6 +28,7 @@ import { consoleUI } from './console.js'
 import { renderMarkdown } from './markdown.js'
 import { applyTheme, startTheme } from './theme.js'
 import { hasModelChoice, modelLabel, modelPicker } from './chat-controls.js'
+import { affectedWaylandSelects, installWaylandSelects } from './wayland-select.js'
 
 const surfaces = { widget, overlay, confirm, console: consoleView }
 const rawSurface =
@@ -45,6 +46,7 @@ if (!main && !floating) send('appearance').then(applyTheme, () => {})
 let noticeTimer,
   ui,
   state,
+  waylandSelects,
   voice,
   voiceUI,
   muted = false,
@@ -163,6 +165,7 @@ function setWidgetView(next, native = false) {
   }
   const previous = widgetView
   widgetView = next
+  waylandSelects?.close({ restore: false })
   const expanded = next === 'expanded'
   const controls = $('.instrument')
   const resting = next === 'rest' || next === 'pebble'
@@ -530,6 +533,7 @@ async function chooseModel(field, choice) {
     if (floating) {
       $('#widget-planner').value = executionChoice(state.prefs)
       $('#widget-voice').value = state.prefs.voice
+      waylandSelects?.sync()
     }
   }
 }
@@ -759,7 +763,28 @@ function renderStatus() {
     for (const link of all('.screen-link')) link.classList.toggle('sharing', !!state.prefs.screen)
   }
   voiceUI?.update()
+  waylandSelects?.sync()
 }
+function ensureWaylandSelects() {
+  if (waylandSelects || !state?.wayland || !(floating || main)) return
+  waylandSelects = installWaylandSelects({
+    selects: affectedWaylandSelects(surface),
+    preferDown: true,
+    onOpen: ({ rect, desiredHeight }) => {
+      if (!floating || widgetView !== 'controls') return
+      const bottomMargin = 42
+      const height = Math.min(520, Math.max(232, Math.ceil(rect.bottom + 4 + desiredHeight + bottomMargin)))
+      send('resize_widget', { view: 'controls', height }).catch(() => {})
+      return { viewportHeight: height, bottomMargin }
+    },
+    onClose: ({ restore }) => {
+      if (!floating || !restore || widgetView !== 'controls') return
+      send('resize_widget', { view: 'controls' }).catch(() => {})
+    },
+  })
+}
+const focusChoice = (selector) =>
+  waylandSelects ? waylandSelects.focus(selector) : $(selector)?.focus({ preventScroll: true })
 function renderSettings(data) {
   const waitingForGrant = floating && widgetView === 'setup' && state && !desktopReady()
   if (data.mode && data.mode !== 'dry_run' && pendingPreview) {
@@ -767,6 +792,7 @@ function renderSettings(data) {
     renderFeed()
   }
   state = { ...state, ...data }
+  ensureWaylandSelects()
   applyTheme(data.appearance)
   const { prefs: p, keys: k, cost } = state
   if (floating) document.body.classList.toggle('native-glass', !!state.native_glass)
@@ -779,10 +805,12 @@ function renderSettings(data) {
     }
     $('#widget-planner').value = executionChoice(p)
     $('#widget-voice').value = p.voice
+    waylandSelects?.sync()
   }
   if (main) {
     $('.voice-label').textContent = voices[p.voice]
     $('#vessel').value = executionChoice(p)
+    waylandSelects?.sync()
     $('#code-provider').textContent = 'Send to ' + providers[p.vessel]
     $('#reflex-label').textContent = decision ? 'Decision 2' : 'Model targeting'
     $('.reflex-link').classList.toggle('on', !!decision)
@@ -880,7 +908,7 @@ async function toggleVoice() {
     if (main) await voiceUI.choose()
     else if (p.voice === 'text' && !p.local_only) {
       showControls()
-      $('#widget-voice').focus({ preventScroll: true })
+      focusChoice('#widget-voice')
     } else
       await showConsole('connections', googleVoice(p.voice) || p.voice === 'fish_realtime' ? 'keys' : 'voice')
     return
@@ -1601,7 +1629,7 @@ async function init() {
     if (action === 'model-controls') {
       if (widgetView === 'controls') return compose()
       setWidgetView('controls')
-      $('#widget-planner').focus()
+      focusChoice('#widget-planner')
       return
     }
     if (action === 'pick-model') return showModelPicker()
