@@ -2,6 +2,13 @@
 
 All notable changes to Hover are documented here.
 
+## [0.8.14] - 2026-12-20
+
+### Desktop requests
+- Hover treats “Can you select the Refresh button?” as a request to click a uniquely named button. The usual checks still run before input. Questions about how to do something stay conversational.
+- When you name an app and a follow-up action, Hover can start with the requested app even if the previous window is updating. It checks the destination before sending the next input.
+- On Mac, a row or cell surrounding a button can share its label. Hover now distinguishes that layout from two separate buttons. A title change during an early accessibility scan can trigger one fresh capture.
+
 ## [0.8.13] - 2026-12-20
 
 ### Desktop control

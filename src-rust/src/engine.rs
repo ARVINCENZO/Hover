@@ -483,6 +483,23 @@ pub fn direct_gesture(goal: &str) -> bool {
         || (q.starts_with("mark ") && (q.ends_with(" read") || q.ends_with(" unread")))
 }
 
+/// A single named button has no planning ambiguity. Keep the exact label
+/// and button role bound through both target selection and dispatch.
+fn named_button(goal: &str) -> Option<Step> {
+    use std::sync::LazyLock;
+    static REQUEST: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^(?:(?:can|could|would|will) you |please )*(?:select|hit|push|press|click|tap) (?:the )?([\p{L}\p{N}][\p{L}\p{N} +_-]{0,79}) button(?: please)?[.?!]?$").unwrap()
+    });
+    static COMPOUND: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(?:if|and|then|or|not|never|no|unless|without|before|after|when|until|only|except|twice|instead|while|once|but|whether|why|how|first|second|last|next|previous|left|right|top|bottom|big|small|red|green|blue)\b").unwrap()
+    });
+    let label = REQUEST.captures(goal.trim())?.get(1)?.as_str().trim();
+    (!COMPOUND.is_match(label)).then(|| Step {
+        click: Some(ClickBinding::NamedButton),
+        ..Step::new(format!("Click {label}"))
+    })
+}
+
 /// Explicit lists of clicks already provide their own ordering. Keeping each
 /// instruction intact prevents a planner from merging, omitting or adding one.
 pub fn click_sequence(goal: &str) -> Option<Vec<Step>> {
@@ -709,6 +726,9 @@ fn needs_initial_screen(goal: &str, planning: &PlanningContext) -> bool {
     }
     // A named destination at the start of a compound task supplies its
     // own source. Inspect it after the launch instead of reading another app.
+    if agent::first_app(goal).is_some() {
+        return false;
+    }
     let lead = command
         .split_once(" then ")
         .or_else(|| command.split_once(" and "))
@@ -762,6 +782,19 @@ fn looks_like_desktop_nav(goal: &str) -> bool {
         return true;
     }
     let q = crate::utterance::lead(&q);
+    // Keep explicit desktop tasks out of the trailing-question-mark fallback.
+    // These still go through the planner, selector and safety gate.
+    static DESKTOP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^(?:(?:create|make) (?:a )?(?:new )?(?:folder|file|document|note) (?:on|in|inside) (?:my |the )?(?:desktop|finder|notes|documents|downloads)\b|",
+            r"(?:rename|move|copy) (?:this|the selected|the highlighted) (?:file|folder|document)\b|",
+            r"(?:save|print) (?:this|the current|the open) (?:document|file|page)\b|",
+            r"(?:check|uncheck|toggle|select|choose) (?:the )?[\p{L}\p{N} _-]{1,60} (?:checkbox|menu item|tab|radio button)\b)"
+        )).unwrap()
+    });
+    if DESKTOP.is_match(q) || agent::first_app(goal).is_some() {
+        return true;
+    }
     [
         "go on ",
         "go to ",
@@ -1828,12 +1861,10 @@ impl Runtime {
         );
         // No local rule chose anything at all.
         let unmatched = first_look.route == "lane.model";
-        // A lane is a general bucket ("answer", "desktop work"), not a
-        // procedure. The classifier may still recognize a specific local
-        // procedure in such a request. An explicit "click X" goes straight
-        // through: it is latency-sensitive and needs no interpretation.
+        // Explicit desktop requests already have a route. A second intent
+        // guess can suppress the initial view or rewrite the task.
         let lane_bound =
-            first_look.route.starts_with("lane.") && first_look.route != "lane.desktop.click";
+            first_look.route.starts_with("lane.") && !first_look.route.starts_with("lane.desktop.");
         let understood = if direct.is_none() && origin != Origin::Mcp && lane_bound {
             let (keys, prefs) = (self.secrets(), self.preferences());
             let session = Session {
@@ -2091,6 +2122,8 @@ impl Runtime {
                 || navigation.is_some()
                 || ordered.is_some()
                 || direct_gesture(goal)
+                || named_button(goal).is_some()
+                || looks_like_desktop_nav(goal)
                 || displays::read_target(goal).is_some()
                 || screen_question(goal);
             self.event(
@@ -2903,6 +2936,7 @@ impl Run<'_> {
             let receipt = self.launch(c, nav, None, 0., true).await?.value;
             return Ok(receipt);
         }
+        let bound_button = named_button(goal);
         let read_initial_view = ordered.is_none()
             && self.origin != Origin::Mcp
             && self.mode != Mode::Background
@@ -2935,7 +2969,7 @@ impl Run<'_> {
         } else {
             None
         };
-        let (lane, needs) = if ordered.is_some() {
+        let (lane, needs) = if ordered.is_some() || bound_button.is_some() {
             (Lane::DesktopReflex, false)
         } else if let Some(frame) = initial_view.as_ref() {
             engine
@@ -2982,7 +3016,7 @@ impl Run<'_> {
                 let steps = if let Some(steps) = ordered {
                     steps
                 } else {
-                    vec![Step::new(goal)]
+                    vec![bound_button.unwrap_or_else(|| Step::new(goal))]
                 };
                 ensure!(
                     !steps.is_empty() && steps.len() <= 10,
@@ -3544,6 +3578,44 @@ impl Run<'_> {
 #[cfg(test)]
 mod asset_tests {
     use super::*;
+    #[test]
+    fn desktop_requests_keep_their_intent_and_button_constraints() {
+        for goal in [
+            "How do I select the Refresh button?",
+            "Don’t push the Refresh button",
+            "Can you press the first button?",
+            "Click Refresh then select the Delete button",
+            "Press Refresh if ready button",
+            "Which is the Refresh button?",
+        ] {
+            assert!(named_button(goal).is_none(), "{goal}");
+        }
+        for goal in [
+            "Can you create a new folder on my desktop?",
+            "Could you rename the selected file to Report?",
+            "Can you save this document?",
+            "Please check the Sync checkbox",
+            "Switch to Notes then click Save",
+        ] {
+            assert_eq!(
+                local_route(goal),
+                Some((Lane::DesktopReflex, true)),
+                "{goal}"
+            );
+        }
+        for goal in [
+            "How do I save this document?",
+            "Why should I rename this file?",
+            "What is a checkbox?",
+        ] {
+            assert_eq!(
+                local_route(goal),
+                Some((Lane::VoiceAnswerOnly, false)),
+                "{goal}"
+            );
+        }
+        assert!(agent::first_app("Switch to Notes then type the title of this page").is_none());
+    }
     #[test]
     fn context_is_bounded_and_questions_do_not_trigger_actions() {
         let mut chat = Chat::default();

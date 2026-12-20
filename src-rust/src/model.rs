@@ -354,6 +354,7 @@ pub enum Lane {
 pub enum ClickBinding {
     Requested,
     ExactLabel,
+    NamedButton,
 }
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -407,13 +408,46 @@ impl Step {
             .context("Missing click label")?;
         let name = rest.trim().to_lowercase();
         let matching = |label: &str| {
-            frame
+            let mut found = frame
                 .targets
                 .iter()
                 .filter(|t| !label.is_empty() && t.label.trim().to_lowercase() == label)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            // A Mac accessibility tree can report a row, a cell and its
+            // button with one label. Keep every node in the safety context.
+            // Only collapse structural wrappers around one complete button.
+            if found.len() > 1 && !frame.source.contains("(partial)") {
+                let mut buttons = found
+                    .iter()
+                    .copied()
+                    .filter(|t| t.role == "AXButton" && t.is_button_or_link());
+                if let (Some(button), None) = (buttons.next(), buttons.next()) {
+                    let b = button.rect;
+                    if found.iter().all(|t| {
+                        std::ptr::eq(*t, button)
+                            || (matches!(t.role.as_str(), "AXRow" | "AXCell")
+                                && !t.protected
+                                && !t.editable
+                                && t.context == button.context
+                                && t.rect.x <= b.x
+                                && t.rect.y <= b.y
+                                && t.rect.x + t.rect.w >= b.x + b.w
+                                && t.rect.y + t.rect.h >= b.y + b.h)
+                    }) {
+                        found = vec![button];
+                    }
+                }
+            }
+            found
         };
         let exact = matching(&name);
+        if binding == ClickBinding::NamedButton {
+            let unique_button = matches!(exact.as_slice(), [t] if t.is_button_or_link() &&
+                (t.role.eq_ignore_ascii_case("button") || t.role.eq_ignore_ascii_case("AXButton")));
+            ensure!(unique_button && !frame.source.contains("(partial)"),
+                "I couldn’t find one visible button with that name. Check the label or specify the row.");
+            return Ok(exact);
+        }
         if !exact.is_empty() || binding == ClickBinding::ExactLabel {
             ensure!(!exact.is_empty(), "The requested control is no longer visible. Check the current window and name the visible button.");
             ensure!(exact.len() == 1, "Missing or ambiguous control. Several controls share that label. Specify the row, such as ‘click Open in the Budget row’.");

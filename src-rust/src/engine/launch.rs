@@ -4,6 +4,7 @@ use crate::navigation::{is_browser, same_app, same_page, Destination, Navigation
 pub(super) struct Launch {
     pub value: Value,
     pub pid: Option<u32>,
+    pub window: u64,
     pub preview: bool,
 }
 
@@ -122,6 +123,7 @@ impl Run<'_> {
                 return Ok(Launch {
                     value: json!({"message":format!("{reason} · {proposal}. No app opened."),"proposed":proposal,"needs_drive":self.mode==Mode::DryRun,"remaining":1}),
                     pid: None,
+                    window: 0,
                     preview: true,
                 });
             }
@@ -458,6 +460,7 @@ impl Run<'_> {
         }
         Ok(Launch {
             preview: false,
+            window: observed.as_ref().map_or(0, |w| u64::from(w.window)),
             pid: observed.filter(|_| verified).map(|v| v.pid),
             value: json!({"answer":c.k.redactor.display(&message),"steps":if review_target.is_some(){2}else{1},"verified":verified,
                 "review_destination":review_target,"reviews_verified":reviews_verified,

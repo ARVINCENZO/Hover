@@ -95,7 +95,27 @@ fn required_actions(goal: &str) -> usize {
     let n = INPUT.find_iter(&clean).count();
     (n + usize::from(wants_navigation(&clean))).max(1)
 }
+/// Only a named app followed by an explicit input can supply its own
+/// destination. Instructions referring to the source still need the source.
+pub(super) fn first_app(goal: &str) -> Option<String> {
+    static START: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^((?:open|launch|bring up|switch (?:over )?to|pull up|focus|start) [^,;\n]{1,64}?)(?:,? (?:and then|then|and) |; )(?:please )?(?:click|tap|press|type|paste|scroll|double[ -]click|drag) .+$").unwrap()
+    });
+    let command = navigation::without_prefix(goal);
+    let start = START.captures(&command)?;
+    if references_current_view(goal) {
+        return None;
+    }
+    match navigation::parse(&start[1])?.destination {
+        navigation::Destination::App(name) => Some(name),
+        _ => None,
+    }
+}
+
 fn wants_navigation(goal: &str) -> bool {
+    if first_app(goal).is_some() {
+        return true;
+    }
     let q = navigation::without_prefix(goal).to_lowercase();
     [
         "open ",
@@ -421,13 +441,21 @@ impl Run<'_> {
                     continue;
                 }
                 AgentMove::OpenApp { .. } | AgentMove::OpenUrl { .. } => {
-                    let nav = match mv {
+                    let mut nav = match mv {
                         AgentMove::OpenUrl { url, .. } => {
                             Navigation::web(&url, navigation::requested_browser(goal))
                         }
                         AgentMove::OpenApp { app, .. } => Navigation::app(&app),
                         _ => unreachable!(),
                     };
+                    if count == 0 {
+                        if let Some(app) = first_app(goal) {
+                            let matches_app = matches!(&nav.destination, navigation::Destination::App(chosen) if navigation::same_app(&app,chosen));
+                            ensure!(matches_app, "The proposed destination did not match the requested app. No destination opened.");
+                            // Use the name resolved from the request, even for a model alias.
+                            nav = Navigation::app(&app);
+                        }
+                    }
                     let explicit = launch_allowed_by_goal(goal, &nav);
                     ensure!(
                         !current_view || explicit,
@@ -480,7 +508,7 @@ impl Run<'_> {
                                 .unwrap_or("Launch requested.")
                         );
                     }
-                    expected = Some((pid, 0));
+                    expected = Some((pid, receipt.window));
                     last_verified = receipt.value["verified"] == true;
                     count += 1;
                     history.push(format!(

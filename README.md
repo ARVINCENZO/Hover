@@ -128,6 +128,8 @@ Take the inbox above. Hover can read the names of controls in the active window 
 
 Try **Open a new tab** with your browser in front. Hover checks for exactly one new tab in that window and keeps track of the original tabs. If the browser doesn’t expose tab identities, check the tab bar yourself. Hover sends the shortcut once.
 
+For a named button, try **Can you select the Refresh button?** To start in another app, name the app first, as in **Switch to Notes then click New Note**. Hover checks the destination before acting. A question such as **How do I create a note?** asks for an explanation.
+
 If two buttons have the same label, include the row in your request. For example, try **Click Open in the Budget row**. If another window takes focus, bring the intended window back to the front before continuing.
 
 ![Hover finds the Unread button. Local rules can allow, ask or block. After one click Hover checks whether the filter is on.](docs/img/how-a-click-is-decided.svg)

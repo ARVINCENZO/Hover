@@ -17,6 +17,7 @@ struct Device {
     destinations: Mutex<Vec<(String, Option<String>)>>,
     document_reads: AtomicUsize,
     wrong_window: bool,
+    expected_launch_window: u32,
     unreadable: bool,
     offline_monitor: bool,
     switched_browser: bool,
@@ -79,7 +80,7 @@ impl DesktopDriver for Device {
             self.window.moved.store(true, SeqCst);
         }
         let mut f = self.window.observe(pixels)?;
-        if self.changing_content {
+        if self.changing_content && self.destinations.lock().unwrap().is_empty() {
             f.spans.push(Span {
                 text: format!("Row {read}"),
                 ..Default::default()
@@ -331,6 +332,7 @@ impl DesktopDriver for Device {
                 target.clone()
             },
             pid,
+            window: self.expected_launch_window,
             ..Default::default()
         };
         if let Some(pinned) = expected {
@@ -2398,4 +2400,69 @@ async fn new_tab_requires_one_stable_addition_in_the_original_window() {
     );
     assert!(switched.run("open a new tab").await.is_err());
     assert_eq!(switched.clicks(), 0);
+}
+
+#[tokio::test]
+async fn app_switch_rejects_a_wrong_app_and_a_second_window_in_the_same_app() {
+    let goal = "Switch to Notes and click Refresh Metrics";
+    let lab = Scenario::steps(
+        TestWindow::default(),
+        vec![AgentMove::OpenApp {
+            app: "Terminal".into(),
+            reason: String::new(),
+        }],
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    assert!(lab
+        .run(goal)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("did not match"));
+    assert_eq!((lab.launches(), lab.clicks()), (0, 0));
+    let lab = Scenario::new(
+        Device {
+            expected_launch_window: 7,
+            ..Default::default()
+        },
+        vec![launch(), click("Refresh Metrics"), done()],
+        screen(),
+    );
+    lab.rt.select_mode(Mode::Yolo, false).unwrap();
+    assert!(lab
+        .run(goal)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("Focus changed"));
+    assert_eq!((lab.launches(), lab.clicks()), (1, 0));
+}
+#[tokio::test]
+async fn named_app_switch_avoids_the_changing_source_and_checks_the_destination() {
+    for goal in [
+        "Switch to Notes and click Refresh Metrics",
+        "Open Notes, THEN click Refresh Metrics",
+    ] {
+        for wrong_window in [false, true] {
+            let lab = Scenario::new(
+                Device {
+                    changing_content: true,
+                    wrong_window,
+                    ..Default::default()
+                },
+                vec![launch(), click("Refresh Metrics"), done()],
+                screen(),
+            );
+            lab.rt.select_mode(Mode::Yolo, false).unwrap();
+            let result = lab.run(goal).await;
+            assert_eq!(lab.launches(), 1, "{goal}: {result:?}");
+            assert_eq!(lab.clicks(), usize::from(!wrong_window));
+            assert!(!lab.screens()[0]);
+            if wrong_window {
+                assert!(result.unwrap_err().to_string().contains("Focus changed"));
+            } else {
+                assert_eq!(result.unwrap()["verified"], true);
+            }
+        }
+    }
 }

@@ -305,6 +305,38 @@ async fn decision_two_is_asked_before_every_click_and_failures_never_weaken_revi
         tokio::spawn(async move { rt.run(id.into(), goal.into(), Origin::Local).await })
     };
 
+    // A question mark and a mistaken conversation classification must not
+    // turn a request for one named button into an answer without an action.
+    for reflex in [true, false] {
+        lab.reset(Decisions::Normal);
+        let result = run(
+            runtime(Mode::Yolo, reflex),
+            "named-button",
+            "Can you select the Refresh button?",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(lab.count("dispatch"), 1, "{result}");
+        assert_eq!(lab.count("decision"), usize::from(reflex));
+        assert_eq!(lab.count("executor"), usize::from(!reflex));
+    }
+    for blocked in [
+        Decisions::Injection,
+        Decisions::SafetyRefusal,
+        Decisions::ServerError,
+    ] {
+        lab.reset(blocked);
+        assert!(run(
+            runtime(Mode::Yolo, true),
+            "blocked-button",
+            "Can you select the Refresh button?"
+        )
+        .await
+        .unwrap()
+        .is_err());
+        assert_eq!(lab.count("dispatch"), 0);
+    }
     // C1 and C2. A literal click: Decision 2 answers before the input, and the
     // execution model is never asked.
     lab.reset(Decisions::Normal);

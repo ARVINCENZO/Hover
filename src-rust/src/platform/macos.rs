@@ -256,7 +256,12 @@ impl Native {
             && ax_ms < 32.
         {
             thread::sleep(Duration::from_millis(5));
-            ensure!(selected()? == win, "Front window changed during capture");
+            let current = selected()?;
+            if retry.is_none() && title_change_only(&win, &current) {
+                self.release_capture();
+                return self.scan_window(pixels, display, Some(&current));
+            }
+            ensure!(current == win, "Front window changed during capture");
             let (retry, ms) = tree(&win);
             frame.clocks.ax_scan += ms;
             if retry.secure {

@@ -1735,3 +1735,26 @@ fn client_yolo_opt_in_gives_a_client_safety_mode_review_and_nothing_more() {
         );
     }
 }
+
+#[test]
+fn nested_mac_rows_cannot_mask_a_unique_button_or_resolve_real_duplicates() {
+    let mut f = frame("Refresh");
+    f.targets[0].role = "AXButton".into();
+    let mut row = f.targets[0].clone();
+    row.role = "AXRow".into();
+    row.rect.w += 100.;
+    f.targets.push(row);
+    f.index().unwrap();
+    let step = Step::new("Click Refresh");
+    let choices = decision::options_for(&f, &step).unwrap();
+    assert!(choices.contains_key("el_001") && !choices.contains_key("el_002"));
+    assert!(Action::resolve(&f, &step, &pick()).is_ok());
+    f.targets[1].rect.y += 50.;
+    assert!(decision::options_for(&f, &step).is_err());
+    f.targets[1].rect.y -= 50.;
+    f.targets[1].protected = true;
+    assert!(decision::options_for(&f, &step).is_err());
+    f.targets[1].protected = false;
+    f.targets[1].role = "AXButton".into();
+    assert!(decision::options_for(&f, &step).is_err());
+}

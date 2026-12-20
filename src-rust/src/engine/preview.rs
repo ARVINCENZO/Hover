@@ -148,6 +148,14 @@ pub fn preview(request: &str, context: Context) -> Preview {
     if let Some(nav) = navigation {
         return fixed("navigation.launch", nav.target());
     }
+    if named_button(goal).is_some() {
+        return Preview {
+            reads_screen: true,
+            deterministic: true,
+            route: "lane.desktop.click",
+            detail: String::new(),
+        };
+    }
     if ordered.is_some() {
         return fixed("click.sequence", "");
     }
