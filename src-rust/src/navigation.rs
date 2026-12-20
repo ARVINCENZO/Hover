@@ -456,6 +456,16 @@ pub fn parse(input: &str) -> Option<Navigation> {
       r"(?i)^(?:go (?:on|to|onto)|open(?: up)?|visit|launch) you ?tube(?:\.com)? and (play|watch) (.+)$").unwrap()
     });
     q = WATCH.replace(&q, "$1 $2 on YouTube").into_owned();
+    // Only interpret a spoken dot in a complete single-host command.
+    static SPOKEN_DOT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:open|go to|visit) ([a-z0-9][a-z0-9-]{0,62}) dot (com|org|net|io|co|gov|edu|us|uk|app|dev|ai)$").unwrap()
+    });
+    if let Some(m) = SPOKEN_DOT.captures(&q) {
+        return Some(Navigation::web(
+            &format!("https://{}.{}", &m[1], &m[2]),
+            browser,
+        ));
+    }
     let open = OPEN.captures(&q);
     let raw = open.as_ref().map(|m| m[1].trim()).unwrap_or(&q);
     if raw.starts_with("https://") || raw.starts_with("http://") || DOMAIN.is_match(raw) {
@@ -635,6 +645,18 @@ pub fn same_page(expected: &str, actual: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn spoken_domains_preserve_search_text() {
+        assert_eq!(
+            parse("visit nytimes dot com").unwrap().target(),
+            "https://nytimes.com"
+        );
+        assert!(parse("google search for nytimes dot com")
+            .unwrap()
+            .target()
+            .contains("nytimes+dot+com"));
+        assert!(parse("do not open nytimes dot com").is_none());
+    }
     #[test]
     fn new_grok_chat_is_an_explicit_destination() {
         for goal in [
