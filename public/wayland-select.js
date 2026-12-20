@@ -366,6 +366,15 @@ export function installWaylandSelects({ selects = [], preferDown = true, onOpen,
   }
 
   function commit(entry, value) {
+    if (entry !== active) return
+    if (
+      entry.select.disabled ||
+      !entry.select.isConnected ||
+      !Array.from(entry.select.options).some((opt) => opt.value === value && !opt.disabled)
+    ) {
+      close({ restore: true, focus: false })
+      return
+    }
     const changed = entry.select.value !== value
     entry.select.value = value
     syncEntry(entry)

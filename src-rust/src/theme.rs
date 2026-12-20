@@ -1,7 +1,7 @@
 //! Appearance choices shared by all four local windows.
 //!
 //! Omarchy is an opt-in choice on Linux. Its palette is read with byte caps and
-//! is only used when every text pair Hover draws meets WCAG 2.1 contrast.
+//! is only used when the checked interface colours meet contrast thresholds.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -162,7 +162,7 @@ impl Recipe {
 
 /// Every text colour `public/app.css` builds from the theme roles, as
 /// `(role, share, foreground)`. A test keeps it equal to the stylesheet.
-const TEXT_RECIPES: [(usize, f64, f64); 128] = [
+const TEXT_RECIPES: [(usize, f64, f64); 129] = [
     (2, 0.0, 0.0),
     (2, 0.0, 0.02),
     (2, 0.0, 0.06),
@@ -172,6 +172,7 @@ const TEXT_RECIPES: [(usize, f64, f64); 128] = [
     (2, 0.0, 0.72),
     (2, 0.0, 0.8),
     (2, 0.0, 0.95),
+    (2, 0.0, 1.0),
     (2, 0.06, 0.91),
     (2, 0.07, 0.97),
     (2, 0.08, 0.78),
@@ -391,11 +392,20 @@ fn readable(c: &Map<String, Value>) -> Result<(), &'static str> {
 /// itself is capped, so a file that grows after the size check is still
 /// never read past `max + 1` bytes.
 pub fn read_bounded(path: &Path, max: u64) -> Option<String> {
-    let meta = fs::metadata(path).ok()?;
+    let meta = fs::symlink_metadata(path).ok()?;
     if !meta.is_file() || meta.len() > max {
         return None;
     }
-    let file = File::open(path).ok()?;
+    let mut options = File::options();
+    options.read(true);
+    // Keep directory links for the active theme. Do not follow a swapped
+    // final symlink or wait on a FIFO between the metadata check and open.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY);
+    }
+    let file = options.open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -464,7 +474,11 @@ pub fn omarchy_dir(home: &Path) -> Option<PathBuf> {
 
 fn title(name: &str) -> Option<String> {
     let name = name.trim();
-    if name.is_empty() || name.chars().any(char::is_control) {
+    if name.is_empty()
+        || name.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
         return None;
     }
     let titled = name
@@ -532,7 +546,7 @@ pub fn omarchy_stamp(theme: Theme) -> Option<(SystemTime, u64, Option<SystemTime
 
 /// What the windows need to paint. Omarchy files are read only when chosen.
 pub fn appearance(theme: Theme) -> Value {
-    let available = home().and_then(|h| omarchy_dir(&h)).is_some();
+    let available = cfg!(target_os = "linux");
     let omarchy = (theme == Theme::Omarchy).then(omarchy).flatten();
     json!({"theme": theme, "omarchy": omarchy, "omarchy_available": available})
 }
@@ -895,7 +909,7 @@ cyan = "#56949f"
         let real = home.path().join("real-name");
         fs::write(&real, "matte-black").unwrap();
         symlink(&real, &name).unwrap();
-        assert_eq!(omarchy_in(home.path()).unwrap().name, "Matte Black");
+        assert_eq!(omarchy_in(home.path()).unwrap().name, "Omarchy");
 
         fs::remove_file(dir.join("colors.toml")).unwrap();
         symlink(home.path().join("nowhere"), dir.join("colors.toml")).unwrap();

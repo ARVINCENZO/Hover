@@ -19,7 +19,10 @@ export function resolveTheme({ theme, omarchy } = {}, systemDark = false) {
 
 function paint() {
   const root = document.documentElement
-  const { mode, colors } = resolveTheme(current, system.matches)
+  const resolved = resolveTheme(current, system.matches)
+  const { mode } = resolved
+  // Keep decision controls on the built-in palette.
+  const colors = document.body?.dataset.surface === 'confirm' ? {} : resolved.colors
   const painted = roles.map((r) => colors[r] || '').join()
   if (root.dataset.theme === mode && root.dataset.palette === painted) return
   // Change text and backgrounds together, even on controls with hover transitions.
