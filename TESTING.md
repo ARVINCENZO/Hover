@@ -87,6 +87,24 @@ Verify local macOS code-signing upgrade/rollback checks (requires an initialized
 python3 scripts/test-macos-signing.py
 ```
 
+## 4b. Windows desktop fixture
+
+Use an idle, unlocked Windows desktop with Windows PowerShell 5.1 and WinForms. This opt-in test moves the pointer, switches focus between two disposable forms and sends two synthetic Escape taps. It needs no model or credentials.
+
+```powershell
+cargo run --locked --manifest-path src-rust/Cargo.toml --no-default-features --example windows_check -- --run
+```
+
+If **Hover sample** opens in the background, select it in the taskbar. Click **Start check** once within 75 seconds, then leave the mouse and keyboard alone until both forms close. Close the sample to abort.
+
+A pass requires all three observations.
+
+- A UI Automation button changes to **Refresh verified** on the original window, with one counted refresh.
+- A second form at the same coordinates takes focus. The old target must be rejected while the interlock is still live.
+- The first Escape pauses input. The second invalidates the ticket. Hover must reject a click on the current button in both states. The second form must register zero clicks.
+
+The example reads UI Automation controls only from the fixture window and takes no screenshots. It tests the native driver and input monitor. Unattended launch, physical keyboard timing and the approval UI need separate checks.
+
 ## 5. Opt-in Live Provider Checks
 
 The Cargo examples in `src-rust/examples/` (`audio_check`, `discovery`, `shop_check`, `workflow`) call live configured providers using keys from `~/.env` and can incur API charges. Run them explicitly only when testing live integrations.
