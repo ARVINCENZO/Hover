@@ -179,8 +179,10 @@ impl RouterState {
         *self.errors.entry(model.to_owned()).or_insert(0) += 1;
 
         if kind == FailureKind::Gone {
-            self.cooldowns
-                .insert(model.to_owned(), now + Duration::from_secs(GONE_COOLDOWN_SECS));
+            self.cooldowns.insert(
+                model.to_owned(),
+                now + Duration::from_secs(GONE_COOLDOWN_SECS),
+            );
             self.gone.insert(model.to_owned());
             return GONE_COOLDOWN_SECS;
         }
@@ -417,10 +419,7 @@ async fn rest_once(
     }
     let mut config = serde_json::Map::new();
     if use_thinking {
-        config.insert(
-            "thinkingConfig".into(),
-            json!({ "thinkingLevel": "LOW" }),
-        );
+        config.insert("thinkingConfig".into(), json!({ "thinkingLevel": "LOW" }));
     }
     if structured {
         config.insert("responseMimeType".into(), json!("application/json"));
@@ -741,7 +740,10 @@ async fn live_generate(
         }
     };
 
-    let mut last_err = (FailureKind::Unavailable, "Gemini Live unavailable".to_owned());
+    let mut last_err = (
+        FailureKind::Unavailable,
+        "Gemini Live unavailable".to_owned(),
+    );
     for &model in LIVE_ONE_SHOT_MODELS {
         match live_turn_with_model(key, model, text, image, structured, timeout).await {
             Ok(reply) => return Ok((reply, model)),
@@ -773,15 +775,7 @@ pub async fn generate(
     let base_url = base();
     let preferred = preferred_model(p);
     generate_with_base(
-        &STATE,
-        http,
-        base_url,
-        key,
-        tier,
-        preferred,
-        text,
-        image,
-        structured,
+        &STATE, http, base_url, key, tier, preferred, text, image, structured,
     )
     .await
 }
@@ -1086,7 +1080,12 @@ mod tests {
 
         let l2 = build_ladder(Tier::Smart, Some("gemini-3.8-flash"));
         assert_eq!(l2[0], "gemini-3.8-flash");
-        assert_eq!(l2.iter().filter(|m| m.as_str() == "gemini-3.8-flash").count(), 1);
+        assert_eq!(
+            l2.iter()
+                .filter(|m| m.as_str() == "gemini-3.8-flash")
+                .count(),
+            1
+        );
     }
 
     async fn spawn_mock(app: Router) -> String {
@@ -1235,7 +1234,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             list,
-            vec!["gemini-3.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"]
+            vec![
+                "gemini-3.5-flash",
+                "gemini-2.5-pro",
+                "gemini-2.5-flash-lite"
+            ]
         );
     }
 }
