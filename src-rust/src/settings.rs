@@ -1106,6 +1106,7 @@ mod tests {
         p.vessel = Vessel::Local;
         p.set_model("").unwrap();
         assert!(p.validate().is_err());
+        p.local_model = "qwen3:8b".into();
         p.vessel = Vessel::Gemini;
         p.set_model("gemini-3.5-flash").unwrap();
         assert_eq!(p.executor(), "gemini-3.5-flash · Gemini API");
