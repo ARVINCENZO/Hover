@@ -682,7 +682,7 @@ function renderStatus() {
     model.querySelector('span').textContent =
       preset?.[0] ||
       {
-        gemini: 'Neon',
+        gemini: state.prefs.gemini_model || 'Gemini',
         carbon: 'Carbon',
         codex: state.prefs.codex_model || 'Codex',
         claude: state.prefs.claude_model || 'Claude',
@@ -690,7 +690,8 @@ function renderStatus() {
       state.prefs[v + '_model'] ||
       providers[v]
     model.querySelector('small').textContent =
-      preset?.[1] || { local: 'Local', codex: 'CLI', claude: 'CLI' }[v] || 'API'
+      preset?.[1] ||
+      (v === 'gemini' ? (state.prefs.gemini_model ? 'API' : 'Auto') : { local: 'Local', codex: 'CLI', claude: 'CLI' }[v] || 'API')
     $('.quick-mode span').textContent = mode
     $('.quick-mode').setAttribute('aria-label', 'Mode · ' + mode)
     $('.quick-mode').classList.toggle('bypass', state.mode === 'yolo')

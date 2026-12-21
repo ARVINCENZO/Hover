@@ -8,8 +8,8 @@ const protocols = {
 }
 const providerNames = { codex: 'ChatGPT', claude: 'Claude', gws: 'Google' }
 const descriptions = {
-  gemini: 'Google AI credits · Shares a key with Decision 2 and Gemini Live.',
-  carbon: 'Google AI credits · Shares a key with Decision 2 and Gemini Live.',
+  gemini: 'Uses the best available Gemini models on your Google AI key with automatic rate-limit fallback. Shares a key with Decision 2 and Gemini Live.',
+  carbon: 'Prefers Gemini 4 Carbon and falls back automatically to available Gemini models if rate-limited.',
   codex: 'Uses your ChatGPT subscription through Codex CLI.',
   claude: 'Uses your selected account through Claude Code.',
   openai: 'Uses the Responses API with storage disabled.',
@@ -84,7 +84,12 @@ export const providerForm = () => `<div class="group planner-settings">
     ${model('codex', 'CLI default')}
     <p class="hint" id="speed-hint" hidden>Fast and Ultrafast use more of your ChatGPT allowance. Availability depends on the signed-in account.</p>
   </div>
-  ${['claude', 'openai', 'anthropic'].map((name) => `<div class="model-config" data-config="${name}" hidden>${model(name, accounts.includes(name) ? 'CLI default' : 'Enter model ID')}</div>`).join('')}
+  ${['gemini', 'claude', 'openai', 'anthropic']
+    .map(
+      (name) =>
+        `<div class="model-config" data-config="${name}" hidden>${model(name, name === 'gemini' ? 'Auto (best available)' : accounts.includes(name) ? 'CLI default' : 'Enter model ID')}</div>`,
+    )
+    .join('')}
   <button type="button" data-action="models" class="quiet" hidden>${icon('list')} List models</button>
   </div>
   <div id="model-list" hidden><label>Available models${select('discovered-models', {}, 'Available models')}</label></div>
@@ -185,7 +190,7 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
     $('#codex_model').closest('label').hidden = fast
     $('#speed-hint').hidden = !fast
     $('[data-action="models"]').hidden =
-      fast || !['local', 'compatible', 'openai', 'anthropic', 'codex'].includes(chosen)
+      fast || !['gemini', 'local', 'compatible', 'openai', 'anthropic', 'codex'].includes(chosen)
     for (const name of ['local', 'compatible'])
       $('#' + name + '_json').closest('label').hidden = $('#' + name + '_protocol').value === 'messages'
     if (invalidate) {
@@ -211,7 +216,8 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
         $('#discovered-models').focus()
         writeStatus(options.length + ' available · Choose a model below.', 'good')
       } else {
-        writeStatus(name + ' replied in ' + Number(data.ms).toLocaleString() + ' ms.', 'good')
+        const via = data.model ? ' (' + data.model + ')' : ''
+        writeStatus(name + via + ' replied in ' + Number(data.ms).toLocaleString() + ' ms.', 'good')
       }
     } catch (e) {
       if (req === request) writeStatus(String(e), 'bad')

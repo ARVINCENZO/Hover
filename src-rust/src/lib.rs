@@ -6,6 +6,7 @@ pub mod decision;
 pub mod doctor;
 pub mod endpoint;
 pub mod firecrawl;
+pub mod gemini;
 pub mod guard;
 pub mod mcp;
 pub mod model;

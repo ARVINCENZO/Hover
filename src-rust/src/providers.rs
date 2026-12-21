@@ -435,15 +435,20 @@ pub async fn generate(
     let image = image.filter(|s| !s.is_empty() && p.pixels && instructions == text);
     let started = Instant::now();
     let output = executor_reply(http, k, p, &text, image, structured).await;
+    let trace_note = match &output {
+        Ok((_, Some(model))) => model.as_str(),
+        Ok((_, None)) => "",
+        Err(_) => "failed",
+    };
     crate::trace::record(
         "executor",
         crate::trace::purpose("model"),
         started.elapsed().as_secs_f64() * 1000.,
         0,
         0.,
-        if output.is_err() { "failed" } else { "" },
+        trace_note,
     );
-    let output = output?;
+    let (output, _) = output?;
     let answer = output.rsplit("</think>").next().unwrap_or("").trim();
     ensure!(
         !answer.is_empty() && answer.len() < 100_000,
@@ -458,59 +463,61 @@ async fn executor_reply(
     text: &str,
     image: Option<&str>,
     structured: bool,
-) -> Result<String> {
+) -> Result<(String, Option<String>)> {
     let output = match p.vessel {
-        Vessel::Codex => subscription("codex", k, p, text, image).await?,
-        Vessel::Claude => subscription("claude", k, p, text, image).await?,
+        Vessel::Codex => (subscription("codex", k, p, text, image).await?, None),
+        Vessel::Claude => (subscription("claude", k, p, text, image).await?, None),
         Vessel::Gemini | Vessel::Carbon => {
-            let model = if p.vessel == Vessel::Carbon {
-                "gemini-4-carbon"
-            } else {
-                "gemini-4-neon"
-            };
-            let mut parts = vec![json!({"text":text})];
-            if let Some(jpeg) = image {
-                parts.push(json!({"inlineData":{"mimeType":"image/jpeg","data":jpeg}}))
-            }
-            let mut config = json!({"thinkingConfig":{"thinkingLevel":"LOW"}});
-            if structured {
-                config["responseMimeType"] = json!("application/json")
-            }
-            let v = request(
-                http.post(format!("{}/models/{model}:generateContent", base()))
-                    .header("x-goog-api-key", k.need("google")?)
-                    .json(&json!({"contents":[{"parts":parts}],"generationConfig":config})),
-                model,
-            )
-            .await?;
-            let candidate = &v["candidates"][0];
-            ensure!(
-                candidate["finishReason"].is_null() || candidate["finishReason"] == "STOP",
-                "The model stopped before answering"
-            );
-            candidate["content"]["parts"]
-                .as_array()
-                .context("No model response")?
-                .iter()
-                .filter(|s| s["thought"] != true)
-                .filter_map(|s| s["text"].as_str())
-                .collect()
+            let tier =
+                crate::gemini::infer_tier(crate::trace::purpose("model"), text, image, structured);
+            let (reply, model) =
+                crate::gemini::generate(http, k, p, tier, text, image, structured).await?;
+            (reply, Some(model))
         }
-        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic => {
+        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic => (
             crate::endpoint::Target::new(p, k)?
                 .generate(http, text, image, structured)
-                .await?
-        }
+                .await?,
+            None,
+        ),
     };
     Ok(output)
 }
 pub fn object(result: &str) -> Result<Value> {
-    let r = result
-        .trim()
-        .trim_start_matches("\u{60}\u{60}\u{60}json")
-        .trim_matches('\u{60}')
-        .trim();
-    serde_json::from_str(r).context("The model returned an invalid object")
+    static THINK_RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?is)<think(?:ing)?>.*?</think(?:ing)?>").unwrap());
+    static FENCE_RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?s)```(?:json|JSON)?\s*(.*?)```").unwrap());
+
+    let stripped = THINK_RE.replace_all(result, "");
+    let trimmed = stripped.trim();
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+        return Ok(v);
+    }
+
+    let mut candidates: Vec<&str> = FENCE_RE
+        .captures_iter(trimmed)
+        .filter_map(|c| c.get(1).map(|m| m.as_str().trim()))
+        .collect();
+    candidates.push(trimmed);
+
+    for cand in candidates {
+        let mut tried = 0usize;
+        for (i, ch) in cand.char_indices() {
+            if ch != '{' && ch != '[' {
+                continue;
+            }
+            let mut de = serde_json::Deserializer::from_str(&cand[i..]).into_iter::<Value>();
+            if let Some(Ok(value)) = de.next() {
+                return Ok(value);
+            }
+            tried += 1;
+            if tried > 200 {
+                break;
+            }
+        }
+    }
+    anyhow::bail!("The model returned an invalid object")
 }
 
 // A planner can select visible buttons without learning the schema

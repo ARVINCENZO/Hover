@@ -1,7 +1,8 @@
 import { codexPresets, icon, option, safe } from "./layout.js";
 
-// Each harness keeps its own model. Gemini has fixed models chosen as a harness.
+// Each harness keeps its own model. Gemini defaults to Auto (free-tier ladder).
 const harnesses = {
+  gemini: { name: "Gemini", cli: true, list: true, defaultLabel: "Auto (best available)" },
   codex: { name: "Codex", cli: true, list: true, presets: codexPresets },
   claude: {
     name: "Claude",
@@ -29,7 +30,7 @@ export function modelLabel(prefs) {
   if (!harness) return "";
   const preset = presetChoice(prefs);
   if (preset) return codexPresets[preset];
-  return prefs[prefs.vessel + "_model"] || harness.name + " CLI default";
+  return prefs[prefs.vessel + "_model"] || harness.defaultLabel || harness.name + " CLI default";
 }
 
 export function modelPicker(dialog, prefs, listModels, apply) {
@@ -44,7 +45,7 @@ export function modelPicker(dialog, prefs, listModels, apply) {
     <h2 id="model-chat-title">${safe(harness.name)} model</h2>
     <label for="model-chat-choice">Model</label>
     <div class="choice"><select id="model-chat-choice">
-      ${harness.cli ? option("default", harness.name + " CLI default") : ""}
+      ${harness.cli ? option("default", harness.defaultLabel || harness.name + " CLI default") : ""}
       ${Object.entries(extras)
         .map(([key, label]) => option(key, label))
         .join("")}

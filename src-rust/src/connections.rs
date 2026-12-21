@@ -35,6 +35,7 @@ impl Connections {
         accounts::clear_auth_cache();
         providers::clear_executable_cache();
         crate::fish::clear_agent_cache();
+        crate::gemini::clear_caches();
         if let Ok(mut c) = self.status_cache.lock() {
             *c = None;
         }
@@ -327,6 +328,10 @@ impl Connections {
                                 list
                             }
                         }
+                        Vessel::Gemini | Vessel::Carbon => {
+                            crate::gemini::list_models(&rt.http, &k, data["refresh"] == true)
+                                .await?
+                        }
                         Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic => {
                             Target::new(&p, &k)?.models(&rt.http, &k).await?
                         }
@@ -335,7 +340,30 @@ impl Connections {
                     return Ok(json!({"models":models,"provider":p.vessel}));
                 }
                 let time = Instant::now();
-                let response=providers::generate(&rt.http,&k,&p,"A connection test. Reply with only the single word READY in upper case. No tools.",None,false).await?;
+                let prompt = "A connection test. Reply with only the single word READY in upper case. No tools.";
+                if matches!(p.vessel, Vessel::Gemini | Vessel::Carbon) {
+                    let (response, used_model) = crate::gemini::generate(
+                        &rt.http,
+                        &k,
+                        &p,
+                        crate::gemini::Tier::Fast,
+                        prompt,
+                        None,
+                        false,
+                    )
+                    .await?;
+                    ensure!(
+                        ready(&response),
+                        "Unexpected reply. Check the selected model."
+                    );
+                    return Ok(json!({
+                        "ok": true,
+                        "provider": p.vessel,
+                        "model": used_model,
+                        "ms": time.elapsed().as_millis()
+                    }));
+                }
+                let response = providers::generate(&rt.http, &k, &p, prompt, None, false).await?;
                 ensure!(
                     ready(&response),
                     "Unexpected reply. Check the selected model."

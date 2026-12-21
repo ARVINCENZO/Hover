@@ -275,6 +275,7 @@ pub struct Prefs {
     pub codex_model: String,
     pub codex_preset: CodexPreset,
     pub claude_model: String,
+    pub gemini_model: String,
     pub openai_model: String,
     pub anthropic_model: String,
     pub local_protocol: Protocol,
@@ -319,6 +320,7 @@ impl Default for Prefs {
             codex_model: String::new(),
             codex_preset: CodexPreset::Standard,
             claude_model: String::new(),
+            gemini_model: String::new(),
             openai_model: "gpt-4.1-mini".into(),
             anthropic_model: "claude-sonnet-4-6".into(),
             local_protocol: Protocol::Chat,
@@ -350,8 +352,13 @@ impl Default for Prefs {
 impl Prefs {
     pub fn executor(&self) -> String {
         let (name, model) = match self.vessel {
-            Vessel::Gemini => return "Gemini 4 Neon · Google API".into(),
-            Vessel::Carbon => return "Gemini 4 Carbon · Google API".into(),
+            Vessel::Gemini => {
+                if self.gemini_model.is_empty() {
+                    return "Gemini · Auto (Free Tier)".into();
+                }
+                ("Gemini API", &self.gemini_model)
+            }
+            Vessel::Carbon => return "Gemini 4 Carbon · Auto Fallback".into(),
             Vessel::Claude => ("Claude CLI", &self.claude_model),
             Vessel::Codex => {
                 if let Some((model, tier)) = self.codex_preset.model_and_tier() {
@@ -384,8 +391,10 @@ impl Prefs {
             Vessel::Anthropic => &mut self.anthropic_model,
             Vessel::Local => &mut self.local_model,
             Vessel::Compatible => &mut self.compatible_model,
-            Vessel::Gemini | Vessel::Carbon => {
-                bail!("Gemini has fixed models. Choose Neon or Carbon.")
+            Vessel::Gemini => &mut self.gemini_model,
+            Vessel::Carbon => {
+                self.vessel = Vessel::Gemini;
+                &mut self.gemini_model
             }
         };
         *field = choice;
@@ -419,10 +428,10 @@ impl Prefs {
             valid_profile(&self.claude_profile) && valid_profile(&self.codex_profile),
             "Profile names need lowercase letters, numbers, underscores or hyphens"
         );
-        for name in [&self.codex_model, &self.claude_model] {
+        for name in [&self.codex_model, &self.claude_model, &self.gemini_model] {
             ensure!(
                 name.is_empty() || valid_model(name),
-                "Enter a valid subscription model ID"
+                "Enter a valid model ID"
             );
         }
         for name in [
@@ -1098,7 +1107,12 @@ mod tests {
         p.set_model("").unwrap();
         assert!(p.validate().is_err());
         p.vessel = Vessel::Gemini;
-        assert!(p.set_model("gemini-other").is_err());
+        p.set_model("gemini-3.5-flash").unwrap();
+        assert_eq!(p.executor(), "gemini-3.5-flash · Gemini API");
+        p.validate().unwrap();
+        p.set_model("").unwrap();
+        assert_eq!(p.executor(), "Gemini · Auto (Free Tier)");
+        p.validate().unwrap();
         p.vessel = Vessel::Claude;
         p.set_model("--dangerously-skip-permissions").unwrap();
         assert!(p.validate().is_err());
