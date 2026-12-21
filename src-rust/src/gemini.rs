@@ -402,6 +402,7 @@ enum RestAttempt {
     Fail(FailureKind, String),
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn rest_once(
     http: &Client,
     base_url: &str,
@@ -521,6 +522,7 @@ async fn rest_once(
     RestAttempt::Ok(reply)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn rest_generate(
     state: &Mutex<RouterState>,
     http: &Client,
@@ -780,6 +782,7 @@ pub async fn generate(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn generate_with_base(
     state: &Mutex<RouterState>,
     http: &Client,
